@@ -80,16 +80,19 @@ export async function api(endpoint, params = {}, payload, key) {
     body: JSON.stringify(payload)
   } : {}
   const url = '/api/' + endpoint + (query.size ? '?' + query : '')
-  let response
-  try { response = await fetch(url, config) }
-  catch {
-    // The first reply may have been lost after COMMIT. Reuse its exact key.
-    try { response = await fetch(url, config) }
-    catch { throw new ApiError('Нет связи с кассой. Проверьте, запущена ли игра.', 'OFFLINE') }
+  async function request() {
+    const response = await fetch(url,config)
+    const value = await response.json()
+    if (!response.ok) throw new ApiError(value.error || 'Ошибка запроса',value.code)
+    return value
   }
-  const value = await response.json()
-  if (!response.ok) throw new ApiError(value.error || 'Ошибка запроса', value.code)
-  return value
+  // A connection can fail after COMMIT, including midway through the body.
+  // Retry transport errors once with the exact same idempotency key.
+  for (let attempt=0;attempt<2;attempt++) {
+    try { return await request() }
+    catch (e) { if (e instanceof ApiError) throw e }
+  }
+  throw new ApiError('Нет связи с кассой. Проверьте, запущена ли игра.', 'OFFLINE')
 }
 
 export const dialog = () => document.querySelector('#modal')

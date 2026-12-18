@@ -52,6 +52,10 @@ window.addEventListener('hashchange', () => {
 async function load() {
   const state = await api('state')
   if (ui.game && state.revision < ui.game.revision) return
+  if (ui.game && state.revision !== ui.game.revision) {
+    // Keep filters but discard the frozen journal cursor on the next visit.
+    resetLog({...ui.log,head:0,cursors:[0]})
+  }
   ui.game = state
   ui.store = shop().id
 }
@@ -110,7 +114,6 @@ async function run(action, {revision=ui.game.revision,forecast}={}) {
     await load()
     box.close()
     if (action.type === 'expand' && ui.game.stage === 3) setStore(2)
-    if (ui.tab === 'journal') resetLog()
     if (action.type === 'expand') history.replaceState(null,'','#counter')
     render()
     if (action.type === 'expand') window.scrollTo({top:0})
