@@ -25,7 +25,7 @@ export const short = () => shop().basket.items.flatMap(i => {
 })
 export const pad = (n, len = 2) => String(n).padStart(len, '0')
 const numbers = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
-export const num = n => numbers.format(n).replaceAll('-', '−')
+export const num = n => numbers.format(n === 0 ? 0 : n).replaceAll('-', '−')
 export const rub = n => num(n) + ' ₽'
 export const signed = n => (n > 0 ? '+' : '') + rub(n)
 export const mood = n => n > 0 ? 'good' : n < 0 ? 'bad' : 'muted'
@@ -94,6 +94,7 @@ export async function api(endpoint, params = {}, payload, key) {
 
 export const dialog = () => document.querySelector('#modal')
 export function show(html, wide = false) {
+  document.querySelector('#notifications').replaceChildren()
   const box = dialog()
   box.className = wide ? 'wide' : ''
   box.innerHTML = html + '<div id="form-error" role="alert"></div>'

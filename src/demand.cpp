@@ -23,8 +23,20 @@ public:
 }
 
 int guestAt(std::uint32_t seed, int store, int day, int slot) {
-    if (store == 1 && day == 1 && slot < 4) return slot;
-    return Stream(seed, store, day, slot).next(static_cast<int>(guests.size()) / 2) * 2 + slot % 2;
+    // Alternate two groups and exclude the last visitor within each group.
+    // Three neighbours on screen will always be distinct.
+    constexpr int groupSize = static_cast<int>(guests.size()) / 2;
+    const int group = slot % 2;
+    int last = -1;
+    for (int i = group; i <= slot; i += 2) {
+        if (store == 1 && day == 1 && i < 4) {
+            last = i / 2;
+            continue;
+        }
+        const auto choice = Stream(seed, store, day, i).next(last < 0 ? groupSize : groupSize - 1);
+        last = last >= 0 && choice >= last ? choice + 1 : choice;
+    }
+    return 2 * last + group;
 }
 
 int priceFactor(const Stock& row) {

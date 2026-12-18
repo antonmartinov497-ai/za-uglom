@@ -129,7 +129,7 @@ svg { vertical-align: middle }
 .positive { color: var(--grass); font-weight: 700 }
 .negative { color: var(--red); font-weight: 700 }
 .nowrap { white-space: nowrap }
-.mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.05em }
+.mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.025em }
 .sr, .skip:not(:focus) {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -144,7 +144,7 @@ svg { vertical-align: middle }
   display: flex; align-items: center;
 }
 .bar-inner { height: 78px; justify-content: space-between; gap: 22px }
-.brand { gap: 9px; font-family: Unbounded, Onest, sans-serif; font-size: 25px; font-weight: 850; letter-spacing: -.078em; white-space: nowrap }
+.brand { gap: 9px; font-family: Unbounded, Onest, sans-serif; font-size: 24px; font-weight: 820; letter-spacing: -.048em; word-spacing: .03em; white-space: nowrap }
 .brand .sprite { transition: transform .18s ease-out }
 .brand:hover .sprite { transform: rotate(-9deg) }
 .tabs { gap: 5px }

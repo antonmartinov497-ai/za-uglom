@@ -185,7 +185,7 @@ export function walletForm(run) {
   update()
 }
 
-function comparison(data) {
+function comparison(data, plan) {
   const a = data.current, b = data.proposed
   const rows = [
     ['Чеки',num(a.checks),num(b.checks)],
@@ -198,14 +198,28 @@ function comparison(data) {
     ['Будет в кассе',rub(a.endingCash),rub(b.endingCash)]
   ]
   const diff = result(b)-result(a)
-  return `<div class="comparison">
+  const bar = value => Math.round(value/Math.max(1,a.checks,b.checks)*100)
+  const delta = b.checks - a.checks
+  const {floor,target} = plan.policy.rule
+  return `<div class="forecast-intro">
+    <span>${days(plan.days)} · ${shop().name} · ≤ ${floor} → ${target} шт.</span>
+    <button class="link" type="button" id="edit-plan">Изменить</button>
+  </div>
+  <div class="forecast-money"><div>${pixel(1,54)}<div><small>Разница в кассе</small>
+    <strong class="${mood(diff)}">${signed(diff)}</strong></div></div>
+    <div class="scenario-bars">
+      <div><span>Как сейчас</span><i><em style="width:${bar(a.checks)}%"></em></i><b>${num(a.checks)}</b></div>
+      <div><span>С правилом</span><i><em style="width:${bar(b.checks)}%"></em></i><b>${num(b.checks)}</b></div>
+    </div>
+  </div>
+  <div class="comparison">
     <div><b>Прогноз</b><b>Как сейчас</b><b>С правилом</b></div>
     ${rows.map(([label,va,vb]) => `<div><span>${label}</span><b>${va}</b><b>${vb}</b></div>`).join('')}
   </div>
-  <div class="hint-box">Разница в кассе <b class="${mood(diff)}">${signed(diff)}</b>. ${b.missed<a.missed ? 'Покупателей без покупки станет меньше на '+num(a.missed-b.missed)+'.' : b.missed>a.missed ? 'Без покупки уйдёт на '+num(b.missed-a.missed)+' больше.' : 'Число отказов покупателям не изменится.'}</div>
+  <div class="hint-box">${delta > 0 ? 'С новым правилом продаж станет больше на '+num(delta)+'.' : delta < 0 ? 'С новым правилом продаж станет меньше на '+num(-delta)+'.' : 'Количество продаж не изменится.'} Выберите, как провести ${days(plan.days)}. Второй вариант заменит правила для всех товаров этой точки.</div>
   <div class="footer-actions compare-choose">
-    <button class="btn" type="button" id="stay">Оставить как есть</button>
-    <button class="btn green" type="button" id="proposed">Применить правило</button>
+    <button class="btn" type="button" id="stay">Сыграть как сейчас</button>
+    <button class="btn green" type="button" id="proposed">Сыграть с правилом</button>
   </div>`
 }
 
@@ -264,6 +278,7 @@ export function simulate(run) {
   f.oninput = update
   f.onsubmit = async e => {
     e.preventDefault()
+    if (f.classList.contains('has-forecast')) return
     const a = next()
     if (!a.policy) { run(a,{revision}); return }
     const mine = ++version
@@ -272,11 +287,20 @@ export function simulate(run) {
     try {
       const data = await api('preview',{}, {store:s.id,revision,action:a})
       if (mine !== version || !f.isConnected || !dialog().open) return
-      output.innerHTML = comparison(data)
+      f.classList.add('has-forecast')
+      output.innerHTML = comparison(data,a)
+      const heading = dialog().querySelector('h2')
+      heading.innerHTML = icon('GitCompareArrows',23)+' Что, если…'
+      output.querySelector('#edit-plan').onclick = () => {
+        f.classList.remove('has-forecast')
+        heading.innerHTML = icon('FastForward',23)+' Промотать дни'
+        update()
+        dialog().scrollTop = 0
+      }
       output.querySelector('#stay').onclick = () => run({type:'simulate',days:a.days},{revision,forecast:data.current})
       output.querySelector('#proposed').onclick = () => run(a,{revision,forecast:data.proposed})
       button.hidden = true
-      output.scrollIntoView({block:'end',behavior:'smooth'})
+      dialog().scrollTop = 0
     } catch (error) {
       if (mine !== version) return
       update()

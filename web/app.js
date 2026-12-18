@@ -43,6 +43,7 @@ function navigate(where) {
   else location.hash = where
 }
 window.addEventListener('hashchange', () => {
+  outlet.replaceChildren()
   dialog().close()
   if (ui.game) render()
   window.scrollTo({top:0})

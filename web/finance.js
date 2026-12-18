@@ -1,6 +1,6 @@
 import {
   ui, cat, shop, icon, pixel, item, product, num, rub, pad, signed, mood, esc,
-  api, problem, header, show, modal, options, empty, explain, moneyRow, result, checks
+  api, problem, header, show, modal, options, empty, explain, moneyRow, result, checks, noun
 } from './lib.js'
 
 const auditButton = () => `<button class="btn green" data-do="audit">${icon('ShieldCheck')} Сверить итоги</button>`
@@ -132,6 +132,7 @@ export async function receipt(seq, store = shop().id) {
   if (!pending.isConnected || !box.open) return
   const d = e.details
   const info = []
+  if (d.order) info.push('Заказ №' + pad(d.order,4))
   if (d.reason) info.push(esc(d.reason))
   if (e.kind === 'opening') info.push(e.store===1?'Стартовые деньги и товарный запас. Это вклад в бизнес.':'Филиал открыт без начального капитала. Стартовый перевод проведён отдельно.')
   if (e.kind === 'price') info.push('Было '+rub(d.oldPrice)+', стало '+rub(e.items[0].price)+'. Текущая корзина сохраняет старую цену.')
@@ -181,6 +182,15 @@ export async function reconcile(at, store = shop().id) {
   const a = data.balances
   const total = Object.values(data.stock).reduce((n,i) => n+i,0)
   const body = `
+    ${back ? `<div class="timeline">
+      <label for="timeline">После записи <b>№${pad(at,4)}</b></label>
+      <input id="timeline" type="range" min="1" max="${branch.seq}" value="${at}" step="1">
+      <div class="footer-actions time-steps">
+        <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at-1}" ${at<=1?'disabled':''} aria-label="Назад на запись">${icon('ChevronLeft',18)}</button>
+        ${toReceipt(store,at,'Открыть запись №'+pad(at,4))}
+        <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at+1}" ${at>=branch.seq?'disabled':''} aria-label="Вперёд на запись">${icon('ChevronRight',18)}</button>
+      </div>
+    </div>` : ''}
     <div class="audit-result ${data.ok?'':'failed'}">
       ${icon(data.ok?'ShieldCheck':'TriangleAlert',36)}
       <div><b>${data.ok ? back?'Цепочка цела':'Итоги сходятся' : 'Обнаружено расхождение'}</b>
@@ -201,12 +211,13 @@ export async function reconcile(at, store = shop().id) {
         `<div>${item(sku,27)}<span>${product(sku).name}</span><b>${num(n)}</b></div>`).join('')}</div>
       <code class="hash">SHA-256 · ${data.head}</code>
     `}
-    ${back ? `<div class="footer-actions time-steps">
-      <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at-1}" ${at<=1?'disabled':''} aria-label="Назад на запись">${icon('ChevronLeft',18)}</button>
-      ${toReceipt(store,at,'Чек №'+pad(at,4))}
-      <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at+1}" ${at>=branch.seq?'disabled':''} aria-label="Вперёд на запись">${icon('ChevronRight',18)}</button>
-    </div>` : `<button class="btn green big" data-do="close">Готово</button>`}`
+    ${back ? '' : `<button class="btn green big" data-do="close">Готово</button>`}`
   show(modal(title,body,back?'History':'Scale'))
+  if (back) {
+    const slider = box.querySelector('#timeline')
+    slider.oninput = () => box.querySelector('.timeline b').textContent = '№' + pad(slider.value,4)
+    slider.onchange = () => reconcile(slider.valueAsNumber,store).catch(problem)
+  }
 }
 
 function graph(rows) {
@@ -253,7 +264,7 @@ async function refreshReport() {
           ${moneyRow('Переводы между точками',signed(t.transfers))}
           ${moneyRow('В личный кошелёк',signed(-t.withdrawn))}
           ${moneyRow('На конец',rub(data.closing),'strong')}
-          <button data-do="period-log" class="link">${icon('ScrollText',17)} ${num(t.count)} записей за период ${icon('ArrowRight',17)}</button>
+          <button data-do="period-log" class="link">${icon('ScrollText',17)} ${num(t.count)} ${noun(t.count,'запись','записи','записей')} за период ${icon('ArrowRight',17)}</button>
           ${expected!==data.closing?'<p class="bad">Итог не совпадает. Запустите сверку.</p>':''}
         </section>
         <section class="card report-chart"><h2>По дням</h2>

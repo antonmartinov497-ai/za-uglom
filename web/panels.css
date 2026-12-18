@@ -409,3 +409,34 @@ tbody tr:hover { background:#fcf4df }
   dialog[open] { position:static; width:100%; max-width:440px; max-height:none; overflow:visible; box-shadow:none; border:0; background:#fff }
   dialog::backdrop { background:#fff }
 }
+
+.has-forecast > :not(#preview) { display:none !important }
+.forecast-intro,.forecast-money,.forecast-money > div:first-child,.scenario-bars > div {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.forecast-intro { margin:-6px 0 15px; color:var(--muted); font-size:14px }
+.forecast-money {
+  padding:15px 19px; background:#f6edd6; margin-bottom:12px; border-radius:12px; gap:25px;
+}
+.forecast-money small,.forecast-money strong { display:block }
+.forecast-money strong { font-size:28px; letter-spacing:-.04em }
+.scenario-bars { flex:1; display:grid; gap:8px; font-size:12px }
+.scenario-bars span { width:82px }
+.scenario-bars b { min-width:33px; text-align:right }
+.scenario-bars i,.scenario-bars em { background:#e2d7bf; display:block; height:10px; border-radius:5px }
+.scenario-bars i { flex:1 }
+.scenario-bars em { background:#f1ae3b }
+.scenario-bars > div+div em { background:#3a9968 }
+@media (max-width:580px) {
+  .forecast-money { display:grid; gap:10px; padding:12px 15px }
+  .forecast-money > div:first-child { justify-content:start }
+  .forecast-money .sprite { width:43px; height:43px }
+  .forecast-money strong { font-size:22px }
+  .forecast-intro,.forecast-intro button { font-size:13px }
+  .comparison > div { padding:5px 0 }
+}
+
+.timeline { display:grid; gap:4px; padding: 14px; background:#f6eedb; border-radius:12px; margin-bottom:15px }
+.timeline label { display:flex; justify-content:space-between; font-size:14px; font-weight:600 }
+.timeline input { padding:0; width:100%; min-height:28px; cursor:pointer; accent-color:var(--grass) }
+.time-steps .btn { padding: 6px 12px; min-height:34px }

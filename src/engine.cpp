@@ -157,13 +157,14 @@ enum class Mode { sell, skip, simulated };
 
 void visit(Book& book, Game& game, Store& s, Mode mode) {
     const auto& order = s.basket;
+    const Seq orderNo = s.accounts.checks + s.accounts.missed + 1;
     const bool shortage = std::any_of(order.items.begin(), order.items.end(),
         [&](const Quote& i) { return s.item(i.sku).qty < i.qty; });
     if (mode == Mode::skip || (mode == Mode::simulated && shortage)) {
         book.post(s, Kind::miss, order.items,
-            {{"guest",order.guest},{"reason",shortage ? "Не хватило товара" : "Покупатель пропущен"}});
+            {{"guest",order.guest},{"order",orderNo},{"reason",shortage ? "Не хватило товара" : "Покупатель пропущен"}});
     } else {
-        const auto trigger = book.post(s, Kind::sale, order.items, {{"guest",order.guest}});
+        const auto trigger = book.post(s, Kind::sale, order.items, {{"guest",order.guest},{"order",orderNo}});
         replenish(book, s, trigger);
     }
     if (++s.slot == s.capacity) {
