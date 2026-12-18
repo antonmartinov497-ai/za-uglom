@@ -52,6 +52,7 @@ export async function server(executable) {
   }
   try { await start() } catch (e) { await close(); throw e }
   return {
+    database,
     get url() { return url },
     get: path => fetch(url+path),
     post(path, payload, key, headers={}) {
