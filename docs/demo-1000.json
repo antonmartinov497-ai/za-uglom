@@ -1,0 +1,28 @@
+{
+  "auto_orders": 24770,
+  "cash": 10730370,
+  "check_ms": 3101,
+  "forecast_matched": true,
+  "operations": 123224,
+  "sales": 96329,
+  "seed": 4711,
+  "stage": 3,
+  "stores": [
+    {
+      "cash": 5381629,
+      "day": 1012,
+      "head": "1ff9c2aff44e79036b834bf753085629df622a04c3402cf465b38f8232054a70",
+      "id": 1,
+      "verified": 61766
+    },
+    {
+      "cash": 5348741,
+      "day": 1001,
+      "head": "3a25d83cf97d1b5b2fa3ed0d5c0d0f4d0c9d909a8e545bbe9d8fc64c19798b1d",
+      "id": 2,
+      "verified": 61458
+    }
+  ],
+  "verified": true,
+  "write_ms": 5485
+}

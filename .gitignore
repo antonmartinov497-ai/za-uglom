@@ -1,6 +1,7 @@
 node_modules/
 build*/
 out/
+out-asan/
 .vs/
 CMakeUserPresets.json
 *.user
