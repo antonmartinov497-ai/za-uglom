@@ -69,5 +69,8 @@ endif()
 
 install(TARGETS za-uglom shop-demo RUNTIME DESTINATION .)
 install(DIRECTORY web DESTINATION .)
+if(WIN32)
+  install(DIRECTORY packaging/windows/ DESTINATION .)
+endif()
 install(FILES third_party/httplib.LICENSE third_party/picosha2.LICENSE
   third_party/nlohmann/LICENSE.MIT third_party/sources.txt DESTINATION licenses)
