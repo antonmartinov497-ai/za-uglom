@@ -1,4 +1,5 @@
 #pragma once
 namespace shop {
 inline constexpr char schema[] = R"sql(@SCHEMA@)sql";
+inline constexpr char snapshotMigration[] = R"sql(@SNAPSHOT_MIGRATION@)sql";
 }

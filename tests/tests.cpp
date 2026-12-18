@@ -416,6 +416,50 @@ void corruptionDetection() {
     CHECK(!proof.at("ok").get<bool>() && proof.at("verified") == 1);
 }
 
+void snapshotGuard() {
+    Fixture f;
+    f.simulate(3);
+    const auto intact = snapshot(f.db);
+    f.db.exec("UPDATE stock SET price=price+1 WHERE sku='milk'");
+    const auto damaged = snapshot(f.db);
+    CHECK(!audit(f.db,1).at("ok").get<bool>());
+    CHECK(audit(f.db,1,1).at("ok").get<bool>());
+    rejects("DAMAGED_SAVE",[&]{ f.send(order("apple",1)); });
+    CHECK(snapshot(f.db)==damaged);
+    f.db.exec("UPDATE stock SET price=price-1 WHERE sku='milk'");
+    CHECK(snapshot(f.db)==intact);
+    f.send(order("apple",1));
+    for (const char* q : {
+        "UPDATE stock SET enabled=1-enabled WHERE sku='bread'",
+        "UPDATE stock SET trend=CASE WHEN trend=100 THEN 101 ELSE 100 END WHERE sku='milk'",
+        "UPDATE shops SET basket=json_set(basket,'$.items[0].price',999)",
+        "UPDATE game SET seed=seed+1", "UPDATE game SET revision=revision+1"
+    }) {
+        sql::Tx trial(f.db, sql::Access::writer);
+        f.db.exec(q);
+        rejects("DAMAGED_SAVE",[&]{ loadForCommand(f.db); });
+        CHECK(!audit(f.db,1).at("ok").get<bool>());
+    }
+    f.balanced();
+}
+
+void migrateAndReopen() {
+    Fixture f;
+    f.simulate(2);
+    const auto prior = snapshot(f.db);
+    f.db.exec("ALTER TABLE game DROP COLUMN checksum; PRAGMA user_version=1");
+    initialize(f.db,41235);
+    CHECK(snapshot(f.db)==prior);
+    CHECK(validSnapshot(f.db,loadGame(f.db)));
+    f.send(order("apple",1));
+    f.balanced();
+    const auto committed = snapshot(f.db);
+    f.db.exec("PRAGMA user_version=999");
+    bool refused = false;
+    try { initialize(f.db,42); } catch (const std::runtime_error&) { refused = true; }
+    CHECK(refused && snapshot(f.db)==committed);
+}
+
 struct ScratchDatabase {
     std::string file = "shop-test-" + std::to_string(std::random_device{}()) + ".sqlite";
     ScratchDatabase() {
@@ -561,6 +605,8 @@ int main() {
         {"a transfer funds the recipient's pending rule",remoteRestock},
         {"injected failure rolls back the full receipt",rollbackOnStorageFailure},
         {"immutability and corruption detection",corruptionDetection},
+        {"reject inconsistent saved state before writing",snapshotGuard},
+        {"preserve a v1 save and reject unsupported schemas",migrateAndReopen},
         {"restart and persistent retry",restart},
         {"eight concurrent writers and WAL reader",competingWriters},
         {"queue and mid-shift expansion",queueAndSession},

@@ -119,7 +119,7 @@ void api(Server& server, const std::string& path) {
         const auto command = parseCommand(body(req));
         sql::Database db(path, sql::Access::reader);
         sql::Tx tx(db);
-        const auto game = loadGame(db);
+        const auto game = loadForCommand(db);
         tx.commit();
         respond(res, preview(game,command));
     });

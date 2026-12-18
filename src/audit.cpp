@@ -136,6 +136,7 @@ Json audit(sql::Database& db, int store, Seq at) {
             for (const auto& row : s.stock) {
                 check(replay.stock.contains(row.sku) && replay.stock.at(row.sku) == row.qty, "Склад " + row.sku);
             }
+            check(validSnapshot(db,game), "Контрольная сумма сохранения. Проверьте все точки.");
         }
     } catch (const Mismatch& mismatch) {
         fail(mismatch.reason);

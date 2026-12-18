@@ -8,10 +8,21 @@ namespace shop {
 namespace {
 using sql::Statement;
 
+// Do not hash the API representation: it also contains UI labels and
+// calculated fields. This envelope changes only with a schema migration.
+std::string checksum(const Game& game) {
+    Json stores = Json::array();
+    for (const auto& s : game.stores) {
+        stores.push_back(Json::array({s.id,s.day,s.slot,s.capacity,s.learningDays,s.accounts,
+                                      s.basket,s.stock,s.seq,s.head}));
+    }
+    return sha256(Json::array({game.revision,game.stage,game.seed,stores}).dump());
+}
+
 void persist(sql::Database& db, const Game& game) {
-    Statement(db, R"(INSERT INTO game VALUES (1,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage)")
-        .write(game.revision, game.stage, game.seed);
+    Statement(db, R"(INSERT INTO game (id,revision,stage,seed,checksum) VALUES (1,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,
+          checksum=excluded.checksum)").write(game.revision, game.stage, game.seed, checksum(game));
     Statement saveShop(db, R"(INSERT INTO shops VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET day=excluded.day,slot=excluded.slot,
           capacity=excluded.capacity,learning_days=excluded.learning_days,basket=excluded.basket,
@@ -45,10 +56,14 @@ void initialize(sql::Database& db, std::uint32_t seed) {
     }
     if (version == 0) {
         db.exec(schema);
+        db.exec(snapshotMigration);
         Appender ledger(db);
         auto game = startGame(seed, [&](const Entry& entry) { return ledger.append(entry); });
         persist(db, game);
-    } else if (version != 1) {
+    } else if (version == 1) {
+        db.exec(snapshotMigration);
+        Statement(db,"UPDATE game SET checksum=? WHERE id=1").write(checksum(loadGame(db)));
+    } else if (version != 2) {
         throw std::runtime_error("Unknown database version. Existing file was not changed.");
     }
     tx.commit();
@@ -87,6 +102,24 @@ Game loadGame(sql::Database& db) {
     return game;
 }
 
+bool validSnapshot(sql::Database& db, const Game& game) {
+    Statement state(db,"SELECT checksum FROM game WHERE id=1");
+    if (!state.row() || state.text(0) != checksum(game)) return false;
+    Statement tail(db,"SELECT seq,hash FROM operations WHERE store=? ORDER BY seq DESC LIMIT 1");
+    for (const auto& s : game.stores) {
+        tail.bind(s.id);
+        if (!tail.row() || tail.integer(0)!=s.seq || tail.text(1)!=s.head) return false;
+    }
+    return true;
+}
+
+Game loadForCommand(sql::Database& db) {
+    auto game = loadGame(db);
+    require(validSnapshot(db, game), "DAMAGED_SAVE",
+            "Контрольная сумма сохранения не совпала. Изменения заблокированы. Откройте сверку в журнале.");
+    return game;
+}
+
 Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Json& payload) {
     validateKey(idempotencyKey);
     const auto command = parseCommand(payload);
@@ -102,7 +135,7 @@ Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Js
         tx.commit();
         return result;
     }
-    auto game = loadGame(db);
+    auto game = loadForCommand(db);
     require(game.revision == command.revision, "STALE", "Данные уже изменились. Проверьте обновлённую кассу.");
     Appender ledger(db);
     auto run = execute(game, command.store, command.action,
