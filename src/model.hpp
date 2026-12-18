@@ -117,14 +117,23 @@ using Action = std::variant<Purchase, Sell, Bargain, Skip, Withdraw, Price, Poli
                             Expand, Reset, Transfer, Move>;
 struct Command { Seq revision; int store; Action action; };
 
+// A transfer can fund a restock at the destination. Keep the initiator's
+// financial deltas separate from the effects of the triggered rules.
+struct Restocks {
+    int store{}, count{}, units{};
+    Money spent{};
+    Seq lastSeq{};
+    std::string lastSku;
+};
 struct Run {
     Accounts change;
     Seq operations{};
     int days{}, blocked{}, overBudget{};
     Money endingCash{};
-    Json lastAuto = nullptr;
+    Restocks restocks;
 };
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Restocks, store, count, units, spent, lastSeq, lastSku)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Rule, enabled, floor, target)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Quote, sku, qty, price)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Basket, id, guest, items)

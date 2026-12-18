@@ -5,7 +5,8 @@
 namespace shop::sql {
 namespace {
 [[noreturn]] void fail(sqlite3* db) {
-    throw std::runtime_error(db ? sqlite3_errmsg(db) : "Cannot allocate SQLite connection");
+    if (!db) throw Failure(SQLITE_NOMEM, "Cannot allocate SQLite connection");
+    throw Failure(sqlite3_errcode(db), sqlite3_errmsg(db));
 }
 }
 

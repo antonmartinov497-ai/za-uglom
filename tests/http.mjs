@@ -13,6 +13,12 @@ try {
   assert.equal(state.revision,0)
   assert.equal((await post(initialSale)).status,400)
   assert.equal((await post('{','json-bad')).status,400)
+  const duplicate = '{"store":1,"revision":0,"action":{"type":"skip","type":"sell","basket":"1-1-0"}}'
+  assert.equal((await post(duplicate,'json-duplicate')).status,400)
+  const twoLines = command(0,{type:'purchase',items:[{sku:'milk',qty:1},{sku:'apple',qty:10}]})
+  const mimeProbe = (type)=>s.post('/api/command',twoLines,null,{'Content-Type':type})
+  assert.equal((await mimeProbe('application/jsonx')).status,415)
+  assert.equal((await (await mimeProbe('Application/JSON; charset=UTF-8')).json()).code,'INVALID_INPUT')
   assert.equal((await post('['.repeat(18)+']'.repeat(18),'json-deep')).status,400)
   assert.equal((await s.post('/api/command',initialSale,'origin-test',{Origin:'https://example.invalid'})).status,403)
   assert.equal((await s.post('/api/command',initialSale,'type-test',{'Content-Type':'text/plain'})).status,415)

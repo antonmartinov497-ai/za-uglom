@@ -1,6 +1,7 @@
 #pragma once
 #include <sqlite3.h>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -8,6 +9,11 @@
 
 namespace shop::sql {
 enum class Access { reader, writer };
+
+struct Failure : std::runtime_error {
+    int code;
+    Failure(int status, const char* message) : std::runtime_error(message), code(status) {}
+};
 
 class Database {
     sqlite3* db = nullptr;

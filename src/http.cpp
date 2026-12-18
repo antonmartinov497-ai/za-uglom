@@ -6,6 +6,8 @@
 #include "repository.hpp"
 #include "validation.hpp"
 #include <httplib.h>
+#include <array>
+#include <set>
 #include <iostream>
 #include <limits>
 #include <fstream>
@@ -27,11 +29,19 @@ void respond(Response& res, const Json& value, int status = 200) {
 }
 
 Json body(const Request& req) {
-    require(req.get_header_value("Content-Type").starts_with("application/json"),
+    auto contentType = req.get_header_value("Content-Type");
+    contentType = normalize(contentType.substr(0, contentType.find(';')));
+    while (!contentType.empty() && (contentType.back() == ' ' || contentType.back() == '\t')) contentType.pop_back();
+    require(req.get_header_value_count("Content-Type")==1 && contentType=="application/json",
             "BAD_TYPE", "Ожидается JSON.", 415);
     require(req.body.size() <= 16384, "TOO_LARGE", "Слишком большой запрос.", 413);
-    auto value = Json::parse(req.body, [](int depth, Json::parse_event_t, Json&) {
+    std::array<std::set<std::string>,14> keys;
+    auto value = Json::parse(req.body, [&](int depth, Json::parse_event_t event, Json& token) {
         require(depth <= 12, "BAD_JSON", "Слишком глубокая вложенность JSON.", 400);
+        if (event == Json::parse_event_t::object_start) keys.at(depth+1).clear();
+        if (event == Json::parse_event_t::key) {
+            require(keys.at(depth).insert(token.get<std::string>()).second, "BAD_JSON", "Ключ JSON повторяется.", 400);
+        }
         return true;
     }, false);
     require(!value.is_discarded(), "BAD_JSON", "Проверьте синтаксис JSON.", 400);
@@ -115,6 +125,8 @@ void api(Server& server, const std::string& path) {
     });
     server.Post("/api/command", [path](const Request& req, Response& res) {
         const auto request = body(req);
+        require(req.get_header_value_count("Idempotency-Key")==1, "INVALID_INPUT",
+                "Нужен один ключ операции Idempotency-Key.",400);
         sql::Database db(path);
         respond(res, applyCommand(db, req.get_header_value("Idempotency-Key"), request));
     });
@@ -172,6 +184,16 @@ int serve(const Options& opts) {
             std::rethrow_exception(ep);
         } catch (const Error& e) {
             respond(res, {{"code",e.code},{"error",e.what()}}, e.status);
+        } catch (const sql::Failure& e) {
+            std::cerr << "SQLite: " << e.what() << '\n';
+            if (e.code == SQLITE_BUSY || e.code == SQLITE_LOCKED) {
+                res.set_header("Retry-After","1");
+                respond(res, {{"code","DB_BUSY"},{"error","База занята. Повторите через секунду."}},503);
+            } else if (e.code == SQLITE_FULL) {
+                respond(res, {{"code","DB_FULL"},{"error","На диске нет места для сохранения. Освободите место и повторите."}},507);
+            } else {
+                respond(res, {{"code","DB_ERROR"},{"error","Ошибка хранилища. Проверьте файл сохранения."}},500);
+            }
         } catch (const std::exception& e) {
             std::cerr << "Server: " << e.what() << '\n';
             respond(res, {{"code","INTERNAL"},{"error","Не удалось завершить запрос. Обновите данные."}},500);

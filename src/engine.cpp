@@ -47,7 +47,7 @@ class Book {
 public:
     int blocked = 0;
     int overBudget = 0;
-    Json lastAuto = nullptr;
+    Restocks restocks;
 
     explicit Book(const Sink& output) : sink(output) {}
     Seq post(Store& s, Kind kind, const std::vector<Quote>& rows = {},
@@ -105,8 +105,13 @@ public:
         if (kind == automatic || kind == purchase) balance.purchases -= e.delta;
         if (kind == automatic) {
             ++balance.automated;
-            lastAuto = {{"seq",e.seq},{"sku",rows.at(0).sku},{"qty",rows.at(0).qty},{"amount",-e.delta}};
+            ++restocks.count;
+            restocks.units += rows.front().qty;
+            restocks.spent -= e.delta;
+            restocks.lastSeq = e.seq;
+            restocks.lastSku = rows.front().sku;
         }
+        if (kind == automatic || kind == Kind::blocked) restocks.store = s.id;
         if (kind == Kind::blocked) ++this->blocked;
         return s.seq;
     }
@@ -286,7 +291,7 @@ Run execute(Game& game, int store, const Action& action, const Sink& sink) {
     const Accounts diff{n.cash - before.cash, n.revenue - before.revenue, n.purchases - before.purchases,
         n.investments - before.investments, n.withdrawn - before.withdrawn, n.checks - before.checks,
         n.missed - before.missed, n.automated - before.automated};
-    return {diff, s.seq - seq, s.day - day, book.blocked, book.overBudget, n.cash, book.lastAuto};
+    return {diff, s.seq - seq, s.day - day, book.blocked, book.overBudget, n.cash, book.restocks};
 }
 
 Json preview(const Game& game, const Command& command) {

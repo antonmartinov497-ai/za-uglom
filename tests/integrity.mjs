@@ -72,6 +72,24 @@ function hashAll(db) {
   return count
 }
 
+async function busyWriter() {
+  const blocker = new DatabaseSync(s.database)
+  const before = await s.json()
+  const request = {revision:before.revision,store:1,action:{type:'sell',basket:'1-1-0'}}
+  try {
+    blocker.exec('BEGIN IMMEDIATE')
+    const pending = post(request,'busy-retry')
+    assert.deepEqual(await s.json(),before)
+    const reply = await pending
+    assert.equal(reply.status,503)
+    assert.equal(reply.headers.get('Retry-After'),'1')
+    assert.equal((await reply.json()).code,'DB_BUSY')
+    blocker.exec('ROLLBACK')
+  } finally { blocker.close() }
+  assert.deepEqual(await s.json(),before)
+  assert.equal((await (await post(request,'busy-retry')).json()).run.revenue,190)
+}
+
 async function crashRecovery() {
   const before = await s.json()
   const batch = {revision:before.revision,store:1,action:plan(before.shops[0],180)}
@@ -135,6 +153,7 @@ async function checkCursor() {
 }
 
 try {
+  await busyWriter()
   await run(7)
   await issue({type:'expand'})
   await run(10)

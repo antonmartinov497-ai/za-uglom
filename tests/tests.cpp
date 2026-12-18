@@ -357,6 +357,28 @@ void network() {
     f.balanced(2);
 }
 
+void remoteRestock() {
+    Fixture f;
+    f.network();
+    const auto source = f.store(), dest = f.store(2);
+    const Json rule{{"skus",{"milk"}},{"rule",Rule{true,3,45}}};
+    const auto declined = f.send({{"type","rule"},{"policy",rule}},2);
+    CHECK(declined.at("blocked")==1 && declined.at("restocks").at("store")==2);
+    CHECK(f.store(2).accounts.cash==dest.accounts.cash);
+    const auto result = f.send({{"type","transfer"},{"amount",1000},{"to",2}});
+    const auto& orders = result.at("restocks");
+    const auto receipt = getReceipt(f.db,2,orders.at("lastSeq").get<Seq>());
+    CHECK(result.at("purchases")==0 && result.at("automated")==0 && result.at("cash")==-1000);
+    CHECK(orders.at("store")==2 && orders.at("count")==1 && orders.at("spent")==42*54);
+    CHECK(orders.at("units")==42 && orders.at("lastSku")=="milk");
+    CHECK(receipt.kind==Kind::automatic && receipt.details.at("trigger")==receipt.seq-1);
+    CHECK(getReceipt(f.db,2,receipt.seq-1).kind==Kind::receive);
+    CHECK(f.store(2).item("milk").qty==45 && f.store(2).accounts.cash==dest.accounts.cash+1000-42*54);
+    CHECK(f.store().accounts.cash==source.accounts.cash-1000);
+    f.balanced();
+    f.balanced(2);
+}
+
 void rollbackOnStorageFailure() {
     Fixture f;
     const auto held = snapshot(f.db);
@@ -536,6 +558,7 @@ int main() {
         {"forecast equals committed run",forecast},
         {"period sums, CSV, cursor and search",periodsAndPaging},
         {"network and paired movements",network},
+        {"a transfer funds the recipient's pending rule",remoteRestock},
         {"injected failure rolls back the full receipt",rollbackOnStorageFailure},
         {"immutability and corruption detection",corruptionDetection},
         {"restart and persistent retry",restart},

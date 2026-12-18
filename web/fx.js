@@ -72,7 +72,8 @@ export function celebrate(action, run, previous) {
   if (action.type === 'purchase' || run.automated) {
     const van = document.createElement('div')
     van.className = 'delivery'
-    van.innerHTML = pixel(6,125) + '<strong>+' + num(action.items?.reduce((n,i) => n+i.qty,0) || run.lastAuto.qty) + ' шт.</strong>'
+    const units = action.type === 'purchase' ? action.items.reduce((n,i) => n+i.qty,0) : run.restocks.units
+    van.innerHTML = pixel(6,125) + '<strong>+' + num(units) + ' шт.</strong>'
     street.append(van)
     van.animate([
       {transform:'translateX(114cqw)'},{transform:'translateX(62cqw)',offset:.28},

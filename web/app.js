@@ -56,7 +56,8 @@ async function load() {
   ui.store = shop().id
 }
 
-const goReceipt = seq => `<button data-do="receipt" data-seq="${seq}">Чек №${pad(seq,4)}</button>`
+const goReceipt = (seq, store = shop().id) =>
+  `<button data-do="receipt" data-store="${store}" data-seq="${seq}">Чек №${pad(seq,4)}</button>`
 
 function feedback(action,r,seq,forecast) {
   if (action.type === 'simulate') return panels.runSummary(r,forecast)
@@ -66,14 +67,18 @@ function feedback(action,r,seq,forecast) {
       branch ? '<button data-do="branch">Моя сеть</button>' : '<button data-do="supply">Поставка</button>')
     return
   }
+  const a = r.restocks
+  const dest = ui.game.shops.find(b => b.id === a.store)
+  const prefix = action.type === 'transfer' && dest ? `Перевод в «${dest.name}» принят. ` :
+    action.type === 'move' ? 'Товар перемещён. ' : ''
   if (r.blocked) {
-    notify('Автозаказ отклонён ' + times(r.blocked) + '. Не хватило денег на партию.', 'error',
-      '<button data-do="blocked-log">Журнал</button>')
-  } else if (r.automated) {
-    const a = r.lastAuto
-    const message = r.automated === 1 ? `Автозаказ · ${product(a.sku).name} +${a.qty} шт. за ${rub(a.amount)}` :
-      `Автозаказы · ${r.automated} на ${rub(r.purchases)}`
-    notify(message,'ok',goReceipt(a.seq))
+    const paid = a.count ? `Закуплено на ${rub(a.spent)}. ` : ''
+    notify(prefix + paid + 'Не хватило денег на автозаказ ' + times(r.blocked) + '.', 'error',
+      `<button data-do="blocked-log" data-store="${a.store}">Журнал</button>`)
+  } else if (a.count) {
+    const message = a.count === 1 ? `Автозаказ · ${product(a.lastSku).name} +${a.units} шт. за ${rub(a.spent)}` :
+      `Автозаказы · ${a.count} на ${rub(a.spent)}`
+    notify(prefix + message,'ok',goReceipt(a.lastSeq,a.store))
   } else {
     const message = {
       sell:'Продано на '+rub(r.revenue),bargain:'Со скидкой · '+rub(r.revenue),skip:'Покупатель ушёл без покупки.',
@@ -169,7 +174,9 @@ async function dispatch(button) {
     case 'switch': setStore(+id); return navigate('counter')
     case 'log-sku': return openLog({sku,...(period?ui.period:{})})
     case 'period-log': return openLog(ui.period)
-    case 'blocked-log': return openLog({kind:'blocked'})
+    case 'blocked-log':
+      if (store && +store !== shop().id) setStore(+store)
+      return openLog({kind:'blocked'})
     case 'clear-log': return openLog()
     case 'log-prev': return logPage('prev')
     case 'log-next': return logPage('next',+before)

@@ -69,7 +69,7 @@ Json catalog() {
 Json asJson(const Run& r) {
     Json out = r.change;
     out.update({{"operations",r.operations},{"days",r.days},{"blocked",r.blocked},
-                {"endingCash",r.endingCash},{"lastAuto",r.lastAuto},{"overBudget",r.overBudget}});
+                {"endingCash",r.endingCash},{"restocks",r.restocks},{"overBudget",r.overBudget}});
     return out;
 }
 
