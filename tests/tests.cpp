@@ -484,6 +484,7 @@ void migrateAndReopen() {
     initialize(f.db,41235);
     CHECK(snapshot(f.db)==prior);
     CHECK(validSnapshot(f.db,loadGame(f.db)));
+    CHECK(verifySave(f.db).at("ok").get<bool>());
     f.send(order("apple",1));
     f.balanced();
     const auto committed = snapshot(f.db);
@@ -491,6 +492,21 @@ void migrateAndReopen() {
     bool refused = false;
     try { initialize(f.db,42); } catch (const std::runtime_error&) { refused = true; }
     CHECK(refused && snapshot(f.db)==committed);
+}
+
+void nativeInspection() {
+    Fixture f;
+    f.network();
+    f.simulate(3,2);
+    auto active = snapshot(f.db);
+    const auto report = verifySave(f.db);
+    CHECK(report.at("ok").get<bool>() && report.at("shops").size()==2);
+    CHECK(report.at("foreignKeyErrors")==0 && report.at("sqlDifferences")==0);
+    CHECK(snapshot(f.db)==active);
+    f.db.exec("UPDATE stock SET floor=1 WHERE store=2 AND sku='coffee'");
+    const auto issues = verifySave(f.db);
+    CHECK(!issues.at("ok").get<bool>() && issues.at("sqlDifferences")==1);
+    CHECK(issues.at("examples").at(0).at("sku")=="coffee");
 }
 
 struct ScratchDatabase {
@@ -641,6 +657,7 @@ int main() {
         {"reject rehashed orders with wrong prices or triggers",commercialReplay},
         {"reject inconsistent saved state before writing",snapshotGuard},
         {"preserve a v1 save and reject unsupported schemas",migrateAndReopen},
+        {"read-only verifier reconciles the network with SQL",nativeInspection},
         {"restart and persistent retry",restart},
         {"eight concurrent writers and WAL reader",competingWriters},
         {"queue and mid-shift expansion",queueAndSession},

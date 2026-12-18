@@ -2,7 +2,8 @@
 // Only the disposable child process created in server.mjs is ever terminated.
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {readFileSync, statSync} from 'node:fs'
+import {existsSync, readFileSync, statSync} from 'node:fs'
+import {spawnSync} from 'node:child_process'
 import {DatabaseSync} from 'node:sqlite'
 import {setImmediate as yieldOnce} from 'node:timers/promises'
 import {server} from './server.mjs'
@@ -12,6 +13,16 @@ const begin = performance.now()
 const elapsed = () => Math.round(performance.now()-begin)+' ms'
 const s = await server(process.argv[2])
 const post = (body,key) => s.post('/api/command',body,key)
+
+function inspect(file,expectedStatus) {
+  const result = spawnSync(process.argv[2],['--check','--db',file],{
+    windowsHide:true,encoding:'utf8',timeout:120000
+  })
+  assert.equal(result.status,expectedStatus,result.error?.message || result.stderr || result.stdout)
+  const data = JSON.parse(result.stdout)
+  assert.equal(data.ok,expectedStatus===0)
+  return data
+}
 
 async function issue(action,store=1) {
   const {revision} = await s.json()
@@ -165,6 +176,10 @@ try {
   await run(2,2)
   await issue({type:'reset'},2)
   const baseline = await s.json()
+  const absent = s.database+'.missing'
+  inspect(absent,2)
+  assert(!existsSync(absent))
+  assert.equal(inspect(s.database,0).revision,baseline.revision)
   openCheck(db=>{
     reconcile(db)
     // Negative control. Deliberately break two projections inside a rollback.
@@ -175,6 +190,17 @@ try {
       assert.deepEqual(problems.sort(),['shop totals','stock snapshot'])
     } finally { db.exec('ROLLBACK') }
   },false)
+  assert.deepEqual(await s.json(),baseline)
+  // The actual CLI must flag a committed mismatch without repairing or
+  // otherwise changing the file. Only this test fixture restores the value.
+  openCheck(db=>db.exec("UPDATE stock SET price=price+1 WHERE store=1 AND sku='apple'"),false)
+  const bad = inspect(s.database,1)
+  assert.equal(bad.sqlDifferences,1)
+  assert.equal(bad.examples[0].sku,'apple')
+  const denied = await post({store:1,revision:baseline.revision,action:{type:'reset'}},'damaged-price')
+  assert.equal(denied.status,409)
+  assert.equal((await denied.json()).code,'DAMAGED_SAVE')
+  openCheck(db=>db.exec("UPDATE stock SET price=price-1 WHERE store=1 AND sku='apple'"),false)
   assert.deepEqual(await s.json(),baseline)
   await crashRecovery()
 
@@ -201,6 +227,9 @@ try {
     reconcile(db)
     assert.equal(hashAll(db),total)
   })
+  const proof = inspect(s.database,0)
+  assert.equal(proof.shops.reduce((n,r)=>n+r.verified,0),total)
+  assert.deepEqual(proof.shops.map(r=>r.head),final.shops.map(r=>r.head))
   await s.restart()
   assert.deepEqual(await s.json(),final)
   console.log('Integrity OK. Independent SQL, SHA-256, foreign keys, periods, cursor and restart verified in',elapsed(),'total.')

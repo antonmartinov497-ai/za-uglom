@@ -1,4 +1,5 @@
 #include "http.hpp"
+#include "queries.hpp"
 #include "repository.hpp"
 #include "validation.hpp"
 #include <iostream>
@@ -22,7 +23,8 @@ int run(const std::vector<fs::path>& args) {
     options.web = directory / "web";
     if (!fs::exists(options.web / "index.html")) options.web = fs::current_path() / "web";
     auto dbPath = directory / "data" / "game.sqlite";
-    auto seed = std::random_device{}();
+    bool checkOnly = false;
+    std::optional<std::uint32_t> seed;
 #ifdef _WIN32
     options.openBrowser = args.size() == 1;
 #endif
@@ -39,18 +41,34 @@ int run(const std::vector<fs::path>& args) {
             options.strictPort = true;
         } else if (flag == "--seed") {
             seed = static_cast<std::uint32_t>(shop::number(utf8(value()), 0, 4294967295LL));
-        } else if (flag == "--open") options.openBrowser = true;
+        } else if (flag == "--check") checkOnly = true;
+        else if (flag == "--open") options.openBrowser = true;
         else if (flag == "--help") {
-            std::cout << "za-uglom [--port 0..65535] [--db FILE] [--web DIR] [--seed N] [--open]\n";
+            std::cout << "za-uglom [--port 0..65535] [--db FILE] [--web DIR] [--seed N] [--open]\n"
+                         "za-uglom --check [--db FILE]\n";
             return 0;
         } else throw std::invalid_argument("Unknown flag " + flag);
     }
-    if (!fs::is_regular_file(options.web / "index.html")) throw std::runtime_error("Cannot find web/index.html. Use --web DIR.");
     dbPath = fs::absolute(dbPath);
-    fs::create_directories(dbPath.parent_path());
     options.database = utf8(dbPath);
+    if (checkOnly) {
+        try {
+            shop::sql::Database reader(options.database, shop::sql::Access::reader);
+            shop::sql::Tx tx(reader);
+            const auto report = shop::verifySave(reader);
+            tx.commit();
+            std::cout << report.dump(2) << '\n';
+            return report.at("ok").get<bool>() ? 0 : 1;
+        } catch (const std::exception& e) {
+            const shop::Json failure{{"ok",false},{"error",e.what()}};
+            std::cout << failure.dump(2,' ',false,shop::Json::error_handler_t::replace) << '\n';
+            return 2;
+        }
+    }
+    if (!fs::is_regular_file(options.web / "index.html")) throw std::runtime_error("Cannot find web/index.html. Use --web DIR.");
+    fs::create_directories(dbPath.parent_path());
     shop::sql::Database connection(options.database);
-    shop::initialize(connection, seed);
+    shop::initialize(connection, seed ? *seed : std::random_device{}());
     return shop::serve(options);
 }
 } // namespace

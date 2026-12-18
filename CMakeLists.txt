@@ -31,14 +31,15 @@ target_compile_definitions(sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_E
   SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_DQS=0 SQLITE_TRUSTED_SCHEMA=0)
 target_link_libraries(sqlite PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS db/schema.sql db/002_snapshot.sql)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS db/schema.sql db/002_snapshot.sql db/reconcile.sql)
 file(READ db/schema.sql SCHEMA)
 file(READ db/002_snapshot.sql SNAPSHOT_MIGRATION)
+file(READ db/reconcile.sql RECONCILE)
 configure_file(db/schema.hpp.in generated/schema.hpp @ONLY)
 
 add_library(core STATIC
   src/catalog.cpp src/demand.cpp src/engine.cpp src/validation.cpp
-  src/sql.cpp src/repository.cpp src/ledger.cpp src/queries.cpp src/audit.cpp)
+  src/sql.cpp src/repository.cpp src/ledger.cpp src/queries.cpp src/audit.cpp src/verify.cpp)
 target_include_directories(core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(core SYSTEM PUBLIC third_party)
 target_link_libraries(core PUBLIC sqlite Threads::Threads)
