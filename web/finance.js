@@ -200,7 +200,7 @@ export async function reconcile(at, store = shop().id) {
     </div>
     ${!data.ok ? `<p class="bad">${esc(data.error)}</p>` : `
       ${back ? explain('Восстановлено состояние сразу после записи №'+pad(data.seq,4)+'. Текущая игра не изменится.','History') :
-      explain('Заново посчитали движения кассы и каждого товара, проверили суммы строк, парные переводы и цепочку SHA-256. Сравнили с сохранёнными итогами.','CheckCheck')}
+      explain('Пересчитали кассу и остатки по чекам. Сверили цены, скидки, автозаказы, переводы между точками и цепочку SHA-256 с сохранением.','CheckCheck')}
       <div class="bill-summary">
         ${moneyRow('В кассе',rub(a.cash),'strong')}
         ${moneyRow('Выручка',rub(a.revenue))}

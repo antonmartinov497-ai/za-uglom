@@ -416,6 +416,39 @@ void corruptionDetection() {
     CHECK(!proof.at("ok").get<bool>() && proof.at("verified") == 1);
 }
 
+void commercialReplay() {
+    Fixture f;
+    f.send(sale());
+    f.send(order("apple",1));
+    f.balanced();
+    // Both total and line quantities still agree, and the altered receipt
+    // even has a fresh digest. A cash-only replay would accept the prefix.
+    f.db.exec(R"(DROP TRIGGER immutable_items;
+        DROP TRIGGER immutable_operations;
+        UPDATE items SET price=price+5 WHERE seq=2 AND sku='bread';
+        UPDATE items SET price=price-5 WHERE seq=2 AND sku='milk';)");
+    const auto changed = getReceipt(f.db,1,2);
+    CHECK(changed.delta==190 && changed.items.at(0).price==50 && changed.items.at(1).price==80);
+    sql::Statement(f.db,"UPDATE operations SET hash=? WHERE seq=2").write(digest(changed));
+    const auto price = audit(f.db,1,2);
+    CHECK(!price.at("ok").get<bool>() && price.at("verified")==1);
+    CHECK(price.at("error").get<std::string>().find("Цена в заказе")!=std::string::npos);
+
+    Fixture g;
+    g.send({{"type","rule"},{"policy",{{"skus",{"milk"}},{"rule",Rule{true,11,16}}}}});
+    g.send(sale());
+    g.send(order("bread",1));
+    auto automatic = getReceipt(g.db,1,4);
+    CHECK(automatic.kind==Kind::automatic && automatic.details.at("trigger")==3);
+    automatic.details["trigger"] = 1;
+    g.db.exec("DROP TRIGGER immutable_operations");
+    sql::Statement(g.db,"UPDATE operations SET details=?,hash=? WHERE seq=4")
+        .write(automatic.details.dump(),digest(automatic));
+    const auto cause = audit(g.db,1,4);
+    CHECK(!cause.at("ok").get<bool>() && cause.at("verified")==3);
+    CHECK(cause.at("error").get<std::string>().find("Причина автозаказа")!=std::string::npos);
+}
+
 void snapshotGuard() {
     Fixture f;
     f.simulate(3);
@@ -605,6 +638,7 @@ int main() {
         {"a transfer funds the recipient's pending rule",remoteRestock},
         {"injected failure rolls back the full receipt",rollbackOnStorageFailure},
         {"immutability and corruption detection",corruptionDetection},
+        {"reject rehashed orders with wrong prices or triggers",commercialReplay},
         {"reject inconsistent saved state before writing",snapshotGuard},
         {"preserve a v1 save and reject unsupported schemas",migrateAndReopen},
         {"restart and persistent retry",restart},
