@@ -184,6 +184,8 @@ try {
   await visible('.report-chart')
   await click('[data-span="7"]')
   await visible('.report-chart')
+  assert.equal(await page.locator('.bars .bar').count(),7)
+  assert.match(await page.locator('.bars .bar').last().getAttribute('aria-label'),/День 8 · Пока нет операций/)
   await shot('06-report')
   await viewport(390,844)
   await sizeCheck('mobile report')

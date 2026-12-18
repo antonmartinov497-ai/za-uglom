@@ -214,6 +214,8 @@ tbody tr:hover { background:#fcf4df }
 .bar i+i { background:#ea8959 }
 .bar.selected,.bar:hover { background:#d3b77825 }
 .bar:only-child { background:none }
+.bar.no-sales i { display:none }
+.bar.no-sales:after { content:''; width:45%; max-width:32px; border-bottom:3px dotted #aa9881; margin-bottom:2px }
 .plot-ends { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:6px }
 #bar-tip { font-size:13px; font-weight:600; margin-top:9px }
 .sheet-title { padding:20px 24px }

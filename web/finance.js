@@ -222,17 +222,20 @@ export async function reconcile(at, store = shop().id) {
   }
 }
 
-function graph(rows) {
-  const data = rows.slice(0,30).reverse()
-  if (!data.length) return empty('В этом периоде пока нет записей')
+function graph(rows,from,to) {
+  const first = Math.max(from,to-29)
+  const byDay = new Map(rows.map(r => [r.day,r]))
+  const data = Array.from({length:to-first+1},(_,n) =>
+    byDay.get(first+n) || {day:first+n,revenue:0,spent:0,checks:0,missed:0,empty:true})
   const high = Math.max(...data.flatMap(r => [r.revenue,r.spent]),1)
   const index = data.findLastIndex(r => r.revenue || r.spent)
   const anchor = data[index < 0 ? 0 : index]
-  const tip = r => `День ${r.day} · ${checks(r.checks)} · Выручка ${rub(r.revenue)} · Расходы ${rub(r.spent)}`
+  const tip = r => r.empty ? `День ${r.day} · Пока нет операций` :
+    `День ${r.day} · ${checks(r.checks)} · Выручка ${rub(r.revenue)} · Расходы ${rub(r.spent)}`
   return `<div class="plot">
     <div class="plot-legend"><span>Выручка</span><span>Расходы</span><b>${rub(high)}</b></div>
     <div class="bars">${data.map(r =>
-      `<button type="button" class="bar ${r===anchor?'selected':''}" data-label="${r.day}" aria-label="${tip(r)}" data-hint="${tip(r)}">
+      `<button type="button" class="bar ${r===anchor?'selected':''} ${r.empty?'no-sales':''}" data-label="${r.day}" aria-label="${tip(r)}" data-hint="${tip(r)}">
         <i style="height:${r.revenue*100/high}%"></i><i style="height:${r.spent*100/high}%"></i>
       </button>`
     ).join('')}</div>
@@ -270,8 +273,8 @@ async function refreshReport() {
           ${expected!==data.closing?'<p class="bad">Итог не совпадает. Запустите сверку.</p>':''}
         </section>
         <section class="card report-chart"><h2>По дням</h2>
-          ${data.to-data.from>=30?'<small>Последние 30 дней с операциями</small>':''}
-          ${graph(data.byDay)}
+          ${data.to-data.from>=30?'<small>Последние 30 дней выбранного периода</small>':''}
+          ${graph(data.byDay,data.from,data.to)}
           ${explain('Денежный результат равен выручке минус все закупки и расширения, включая ещё не проданные остатки. Взнос, переводы и снятия влияют только на кассу.')}
         </section>
       </div>
