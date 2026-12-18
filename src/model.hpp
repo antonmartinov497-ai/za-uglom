@@ -104,6 +104,7 @@ struct Entry {
 struct Policy { std::vector<std::string> skus; Rule rule; };
 struct Purchase { std::vector<Quantity> items; };
 struct Sell { std::string basket; };
+struct Bargain { std::string basket; };
 struct Skip { std::string basket; };
 struct Withdraw { Money amount; };
 struct Price { std::string sku; Money price; };
@@ -112,14 +113,14 @@ struct Expand {};
 struct Reset {};
 struct Transfer { int to; Money amount; };
 struct Move { int to; std::vector<Quantity> items; };
-using Action = std::variant<Purchase, Sell, Skip, Withdraw, Price, Policy, Simulate,
+using Action = std::variant<Purchase, Sell, Bargain, Skip, Withdraw, Price, Policy, Simulate,
                             Expand, Reset, Transfer, Move>;
 struct Command { Seq revision; int store; Action action; };
 
 struct Run {
     Accounts change;
     Seq operations{};
-    int days{}, blocked{};
+    int days{}, blocked{}, overBudget{};
     Money endingCash{};
     Json lastAuto = nullptr;
 };

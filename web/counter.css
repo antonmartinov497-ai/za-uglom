@@ -304,3 +304,23 @@ progress::-moz-progress-bar { background: #4a9e71; border-radius: 5px }
   .order-row { font-size:13px }
   .order-row > span:not(.sprite) { font-size:12px }
 }
+
+.evening .clock .icon { color:#45407b; fill:#9c98da }
+.evening .guest > .neighbor { filter:sepia(.14) saturate(1.13) brightness(.98) }
+.evening .leaves i {
+  width:3px; height:3px; border-radius:0; background:#fff39c; box-shadow:0 0 7px 2px #ffd432;
+  animation:firefly 6s ease infinite; animation-delay:calc(-1.3s * var(--i)); top:calc(30% + 10% * var(--i));
+}
+@keyframes firefly {
+  0%,100% { opacity:0 }
+  35% { opacity:1; transform:translate(1.1cqw,-3cqw) }
+  55% { opacity:.15; transform:translate(5cqw,-2.5cqw) }
+  75% { opacity:.95; transform:translate(3.2cqw,-1.2cqw) }
+}
+
+.bargain { font-size:14px; color:#984124; font-weight:600; margin-top:5px }
+@media (max-width:385px) {
+  .sale-actions:has([data-do=bargain], [data-do=short]) { gap:7px }
+  .sale-actions:has([data-do=bargain], [data-do=short]) .big { font-size:14px }
+  .sale-actions:has([data-do=bargain], [data-do=short]) .big .icon { display:none }
+}

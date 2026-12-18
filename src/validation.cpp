@@ -83,10 +83,11 @@ Action parseAction(const Json& a) {
         fields(a, {"type","items"});
         return Purchase{lines(field(a,"items"))};
     }
-    if (type == "sell" || type == "skip") {
+    if (type == "sell" || type == "skip" || type == "bargain") {
         fields(a, {"type","basket"});
         auto basket = text(field(a, "basket"));
         if (type == "sell") return Sell{basket};
+        if (type == "bargain") return Bargain{basket};
         return Skip{basket};
     }
     if (type == "withdraw") {

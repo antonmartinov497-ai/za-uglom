@@ -81,6 +81,23 @@ Basket nextBasket(std::uint32_t seed, const Store& s) {
     return order;
 }
 
+// Relative weights alone make "triple every price" a dominant strategy.
+// Budget is drawn independently of the shop's price, from the locked basket.
+Offer customerOffer(std::uint32_t seed, const Store& s) {
+    const int willingness = 110 + Stream(seed ^ 0xc13fa9a9u, s.id, s.day, s.slot).next(65);
+    Money normal = 0, quoted = 0;
+    for (const auto& line : s.basket.items) {
+        normal += product(line.sku).recommended * line.qty;
+        quoted += line.price * line.qty;
+    }
+    Offer offer{normal * willingness / 100, {}};
+    if (quoted > offer.budget) {
+        offer.discounted = s.basket.items;
+        for (auto& i : offer.discounted) i.price = std::min(i.price, product(i.sku).recommended);
+    }
+    return offer;
+}
+
 // Shrink observed shares towards their priors using 12 virtual units.
 // Smooth 2:1, cap popularity and leave an empty day neutral.
 Json trends(const Store& store, bool reset) {

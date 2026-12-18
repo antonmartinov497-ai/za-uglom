@@ -1,0 +1,7 @@
+{
+  "name": "za-uglom-browser-tests",
+  "type": "module",
+  "private": true,
+  "scripts": { "test": "node smoke.mjs" },
+  "devDependencies": { "playwright": "1.62.1" }
+}

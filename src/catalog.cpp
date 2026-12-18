@@ -69,7 +69,7 @@ Json catalog() {
 Json asJson(const Run& r) {
     Json out = r.change;
     out.update({{"operations",r.operations},{"days",r.days},{"blocked",r.blocked},
-                {"endingCash",r.endingCash},{"lastAuto",r.lastAuto}});
+                {"endingCash",r.endingCash},{"lastAuto",r.lastAuto},{"overBudget",r.overBudget}});
     return out;
 }
 
@@ -93,6 +93,9 @@ Json asJson(const Game& game) {
             queue.push_back(guestAt(game.seed, s.id, s.day, i));
         }
         obj["queue"] = queue;
+        const auto offer = customerOffer(game.seed,s);
+        obj["budget"] = offer.budget;
+        obj["discounted"] = offer.discounted;
         obj["stock"] = Json::array();
         for (const auto& row : s.stock) {
             Json r = row;

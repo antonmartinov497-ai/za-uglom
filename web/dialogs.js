@@ -76,7 +76,7 @@ export function editItem(run, sku) {
       ${field('Цена продажи, ₽', `<input type="number" name="price" value="${r.price}" min="${p.buy}" max="${p.recommended*3}" required inputmode="numeric">`)}
       <div class="price-margin"></div>
     </div>
-    ${explain('От ' + rub(p.buy) + ' до ' + rub(p.recommended * 3) + '. Дороже — меньше спрос. Текущий заказ останется по старой цене.')}
+    ${explain('От ' + rub(p.buy) + ' до ' + rub(p.recommended * 3) + '. Чем выше цена, тем ниже спрос. Дорогая корзина может превысить бюджет покупателя. Текущий заказ останется по старой цене.')}
     ${submit('Сохранить цену','Tag')}
     <div class="simple-list">
       <button type="button" data-do="rule" data-sku="${sku}">${icon('Zap',18)} Автозаказ <b>${rule}</b> ${icon('ChevronRight',18)}</button>
@@ -190,6 +190,7 @@ function comparison(data, plan) {
   const rows = [
     ['Чеки',num(a.checks),num(b.checks)],
     ['Ушли без покупки',num(a.missed),num(b.missed)],
+    ...(a.overBudget || b.overBudget ? [['Из-за цены',num(a.overBudget),num(b.overBudget)]] : []),
     ['Автозаказы',num(a.automated),num(b.automated)],
     ['Отказы поставщика',num(a.blocked),num(b.blocked)],
     ['Выручка',rub(a.revenue),rub(b.revenue)],
@@ -268,7 +269,7 @@ export function simulate(run) {
     f.querySelector('#sim-note').innerHTML = icon('Info',17) + '<span>' +
       (bad ? 'Задайте порог ниже целевого запаса, максимум 500 шт.' :
         test ? 'Сначала сыграем оба варианта на копиях игры. Покупатели те же. Когда выберете вариант, дни пройдут по-настоящему.' :
-        'Дни пройдут сразу. Игра проведёт полные корзины и пропустит покупателей, которым не хватит товара.') + '</span>'
+        'Дни пройдут сразу. При нехватке товара или превышении бюджета покупатель уйдёт без покупки.') + '</span>'
     output.innerHTML = ''
     button.hidden = false
     button.disabled = !valid || bad
@@ -311,7 +312,7 @@ export function simulate(run) {
 }
 
 export function runSummary(r, forecast) {
-  const match = forecast && ['cash','checks','missed','automated','revenue','purchases','endingCash','blocked'].every(k => r[k] === forecast[k])
+  const match = forecast && ['cash','checks','missed','automated','revenue','purchases','endingCash','blocked','overBudget'].every(k => r[k] === forecast[k])
   show(modal('Итоги за ' + days(r.days), `
     <div class="result-main">
       ${pixel(0,63)} <div><small>Денежный результат</small>
@@ -325,6 +326,7 @@ export function runSummary(r, forecast) {
     <div class="bill-summary">
       ${moneyRow('Продажи',checks(r.checks))}
       ${moneyRow('Без покупки',num(r.missed))}
+      ${r.overBudget ? moneyRow('Из них из-за цены',num(r.overBudget)) : ''}
       ${moneyRow('Автозаказы',num(r.automated))}
       ${r.blocked ? moneyRow('Не хватило денег на заказы',num(r.blocked),'bad') : ''}
       ${moneyRow('Новые записи',num(r.operations))}
@@ -378,7 +380,7 @@ export function help() {
   show(modal('Как играть',`
     <ol class="guide">
       <li><b>Соберите заказ</b><p>Нажмите «Пробить чек» или пробел. Если не хватает товара, докупите недостающее или пропустите покупателя.</p></li>
-      <li><b>Управляйте полкой</b><p>Нажмите на товар, чтобы поменять цену. В «Поставке» можно заказать сразу несколько позиций.</p></li>
+      <li><b>Управляйте полкой</b><p>Нажмите на товар, чтобы поменять цену. Если покупателю дорого, на кассе можно уступить до обычной цены. При промотке он уйдёт без покупки.</p></li>
       <li><b>Закройте день</b><p>Смена длится с 08:00 до 20:00. Сегодня придут ${s.capacity} чел. Можете промотать дни и заранее сравнить два сценария.</p></li>
       <li><b>Откройте магазин и сеть</b><p>В «Развитии» указаны условия. Кошелёк наверху позволит забрать заработанное. Снятое нельзя вернуть в кассу.</p></li>
     </ol>

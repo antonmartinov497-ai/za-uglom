@@ -236,6 +236,34 @@ void pricingAndLearning() {
     f.balanced();
 }
 
+void customerBudget() {
+    Fixture f;
+    rejects("NO_OFFER", [&]{ f.send({{"type","bargain"},{"basket","1-1-0"}}); });
+    for (const auto& p : products) if (p.stage == 1) {
+        f.send({{"type","price"},{"sku",p.sku},{"price",p.recommended*3}});
+    }
+    // The standing customer keeps the price locked before the increase.
+    CHECK(f.send(sale()).at("revenue") == 190);
+    auto current = f.store();
+    const auto offer = customerOffer(4711,current);
+    CHECK(!offer.discounted.empty());
+    Money normal = 0;
+    for (const auto& line : offer.discounted) normal += line.qty*product(line.sku).recommended;
+    CHECK(offer.budget >= normal && offer.budget < 3*normal);
+    rejects("BUDGET",[&]{ f.send(sale(current.basket.id)); });
+    CHECK(snapshot(f.db)["shops"][0]["seq"] == current.seq);
+    const auto negotiated = f.send({{"type","bargain"},{"basket",current.basket.id}});
+    CHECK(negotiated.at("revenue") == normal);
+    const auto detail = getReceipt(f.db,1,current.seq+1);
+    CHECK(detail.details.at("discount") == normal*2);
+    CHECK(detail.details.at("original") == Json(current.basket.items));
+    for (const auto& item : detail.items) CHECK(item.price == product(item.sku).recommended);
+    const auto run = f.simulate(1);
+    CHECK(run.at("overBudget") == 22 && run.at("checks") == 0);
+    CHECK(f.store().accounts.revenue == 190+normal);
+    f.balanced();
+}
+
 void forecast() {
     Fixture f;
     f.send(sale());
@@ -474,7 +502,7 @@ void mixedPlay() {
                     default: f.send(sale(prior.basket.id),id); break;
                 }
             } catch (const Error& e) {
-                CHECK(e.code=="NO_STOCK" || e.code=="NO_CASH" || e.code=="NOT_EARNED");
+                CHECK(e.code=="NO_STOCK" || e.code=="NO_CASH" || e.code=="NOT_EARNED" || e.code=="BUDGET");
                 CHECK(f.revision==rev && f.store(id).head==prior.head);
             }
             const auto game = loadGame(f.db);
@@ -504,6 +532,7 @@ int main() {
         {"personal wallet and replay",ownerAndTimeMachine},
         {"rules and insufficient funds",rules},
         {"price lock, learning and reset",pricingAndLearning},
+        {"visitor budget, explicit discount and price refusal",customerBudget},
         {"forecast equals committed run",forecast},
         {"period sums, CSV, cursor and search",periodsAndPaging},
         {"network and paired movements",network},

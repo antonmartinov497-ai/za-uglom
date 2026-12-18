@@ -40,7 +40,7 @@ export function celebrate(action, run, previous) {
   const street = document.querySelector('.street')
   if (!street || reduced()) return
   const queue = street.querySelector('.queue')
-  if (['sell','skip'].includes(action.type)) {
+  if (['sell','skip','bargain'].includes(action.type)) {
     const next = [...queue.querySelectorAll('.guest')]
     const width = street.clientWidth
     const old = previous.querySelector('.guest-0')
@@ -60,7 +60,7 @@ export function celebrate(action, run, previous) {
       walk(guest, position - guest.offsetLeft, 420+i*30)
     })
     street.querySelector('.bubble')?.animate([{opacity:0},{opacity:0,offset:.7},{opacity:1}],{duration:560})
-    if (action.type === 'sell') {
+    if (action.type !== 'skip') {
       const reward = document.createElement('span')
       reward.className = 'float-reward'
       reward.textContent = '+' + rub(run.revenue)

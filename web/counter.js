@@ -17,19 +17,31 @@ export function bar() {
     <div class="utilities">
       <button class="icon-btn" data-do="help" title="Как играть" aria-label="Как играть">${icon('CircleHelp',22)}</button>
       <button class="icon-btn" data-do="sound" title="${ui.sound ? 'Выключить' : 'Включить'} звук" aria-label="Звук" aria-pressed="${ui.sound}">${icon(ui.sound ? 'Volume2' : 'VolumeX',22)}</button>
-      <button class="wallet" data-do="wallet" title="Мой кошелёк · забрать деньги">${pixel(5,32)}<span>${rub(wallet())}</span>${icon('ChevronDown',16)}</button>
+      <button class="wallet ${wallet()>=10000?'large':''}" data-do="wallet" title="Мой кошелёк · забрать деньги">${pixel(5,32)}<span>${rub(wallet())}</span>${icon('ChevronDown',16)}</button>
     </div>
   </div>`
 }
 
-const greetings = ['Доброе утро!', 'Забегу за продуктами.', 'Добрый день, родные!', 'Я на минутку!', 'Привет соседям!', 'У вас так уютно!', 'Что у вас вкусного?', 'Привет! Я за покупками.']
-const greeting = s => s.basket.guest === 0 && s.slot >= s.capacity / 3
-  ? s.slot >= s.capacity * .75 ? 'Добрый вечер!' : 'Хорошего дня!' : greetings[s.basket.guest]
+const greetings = ['Привет! Я с прогулки.', 'Успел до автобуса!', 'Здравствуй, дорогая.', 'Я на минутку!', 'Привет соседям!', 'Как там ваш кот?', 'Что у вас вкусного?', 'Я со своей сумкой.']
+const lines = {
+  bread:'Батончик помягче!', milk:'Молоко на оладьи.', apple:'Эти с кислинкой?', cheese:'Кусочек к завтраку.',
+  juice:'Сок детям, пожалуйста.', choco:'Это всё к чаю.', coffee:'Люблю покрепче.', croissant:'Пахнет выпечкой!',
+  grapes:'Мне сладкую гроздь.', honey:'Возьму баночку к чаю.', lemonade:'Из холодильника?', cake:'Сегодня можно!'
+}
+function greeting(s) {
+  if (s.basket.id === '1-1-0') return 'Доброе утро!'
+  if (short().length) return 'Подожду поставку.'
+  if (s.discounted.length) return 'А можно со скидкой?'
+  if (s.slot === s.capacity-1) return 'Как раз до закрытия!'
+  if (s.slot % 3 === 0) return lines[s.basket.items[0].sku]
+  if (s.slot % 5 === 0) return s.slot >= s.capacity*.75 ? 'Добрый вечер!' : 'Хорошего дня!'
+  return greetings[s.basket.guest]
+}
 
 function order() {
   const s = shop(), basket = s.basket
   const missing = short(), extra = cost(missing)
-  const amount = total(basket.items)
+  const amount = total(basket.items), discount = total(s.discounted)
   return `<section class="ticket" aria-label="Заказ покупателя">
     <div class="ticket-top">
       <div class="client">${face(basket.guest, 62)}<div>
@@ -49,9 +61,11 @@ function order() {
       }).join('')}</div>
     </div>
     <div class="ticket-total"><span>Итого</span><b>${rub(amount)}</b></div>
+    ${discount ? `<div class="bargain">Бюджет ${rub(s.budget)} · Со скидкой ${rub(discount)}</div>` : ''}
     <div class="sale-actions">
       ${missing.length
         ? `<button class="btn yellow big" data-do="short">${icon('Truck')} Докупить за ${rub(extra)}</button>`
+        : discount ? `<button class="btn green big" data-do="bargain">${icon('Tag',20)} Уступить за ${rub(discount)}</button>`
         : `<button class="btn green big" data-do="sell">${icon('Receipt',21)} Пробить чек <kbd>Пробел</kbd></button>`}
       <button class="skip-guest" data-do="skip">Пропустить ${icon('SkipForward',16)}</button>
     </div>
@@ -61,15 +75,16 @@ function order() {
 function scene() {
   const s = shop()
   const name = s.id === 2 ? 'river' : ui.game.stage === 1 ? 'kiosk' : 'shop'
-  const dusk = Math.max(0, s.slot / s.capacity - .64) * 1.65
-  return `<div class="street ${name}" style="--dusk:${dusk}">
-    <img class="background" src="/art/${name}.png" alt="${s.id === 2 ? 'Магазин на набережной' : ui.game.stage > 1 ? 'Магазин у парка' : 'Ларёк у парка'}" fetchpriority="high">
+  const night = s.slot >= s.capacity * .75
+  const dusk = night ? 0 : Math.max(0, s.slot / s.capacity - .48)
+  return `<div class="street ${name} ${night?'evening':''}" style="--dusk:${dusk}">
+    <img class="background" src="/art/${name}${night?'-night':''}.png" alt="${s.id === 2 ? 'Магазин на набережной' : ui.game.stage > 1 ? 'Магазин у парка' : 'Ларёк у парка'}" fetchpriority="high">
     <div class="sunlight"></div>
     <div class="leaves" aria-hidden="true">${[1,2,3,4,5].map(i => `<i style="--i:${i}"></i>`).join('')}</div>
     <button class="rooftop" data-do="cat" aria-label="Погладить кота" title="Погладить кота"></button>
     <div class="queue">${s.queue.map((id,i) => `<div class="guest guest-${i}">${neighbor(id)}
       ${i === 0 ? `<div class="bubble">${item(s.basket.items[0].sku)}</div>` : ''}</div>`).join('')}</div>
-    <div class="clock">${icon(dusk > .25 ? 'Moon' : 'Sun',21)} <b>День ${num(s.day)}</b><span></span>${s.time}</div>
+    <div class="clock">${icon(night ? 'Moon' : 'Sun',21)} <b>День ${num(s.day)}</b><span></span>${s.time}</div>
     <button class="speed" data-do="simulate" title="Сравнить сценарии и промотать дни">${icon('FastForward',18)} Промотать дни</button>
     <button class="location" data-do="${ui.game.stage === 3 ? 'branch' : 'growth'}">
       ${icon('MapPin',17)} ${ui.game.stage === 1 ? 'Ларёк' : 'Магазин'} «${s.name}» ${icon(ui.game.stage === 3 ? 'ChevronDown' : 'ChevronRight',15)}

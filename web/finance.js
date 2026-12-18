@@ -133,6 +133,8 @@ export async function receipt(seq, store = shop().id) {
   const d = e.details
   const info = []
   if (d.order) info.push('Заказ №' + pad(d.order,4))
+  if (d.discount) info.push('Без скидки ' + rub(e.delta+d.discount) + ' · уступили ' + rub(d.discount))
+  if (d.budget && (d.discount || e.kind === 'miss')) info.push('Бюджет покупателя ' + rub(d.budget))
   if (d.reason) info.push(esc(d.reason))
   if (e.kind === 'opening') info.push(e.store===1?'Стартовые деньги и товарный запас. Это вклад в бизнес.':'Филиал открыт без начального капитала. Стартовый перевод проведён отдельно.')
   if (e.kind === 'price') info.push('Было '+rub(d.oldPrice)+', стало '+rub(e.items[0].price)+'. Текущая корзина сохраняет старую цену.')

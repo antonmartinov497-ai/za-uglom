@@ -46,6 +46,7 @@ class Book {
     const Sink& sink;
 public:
     int blocked = 0;
+    int overBudget = 0;
     Json lastAuto = nullptr;
 
     explicit Book(const Sink& output) : sink(output) {}
@@ -153,18 +154,30 @@ void adapt(Book& book, Store& s, bool reset) {
     s.learningDays = reset ? 0 : s.learningDays + 1;
 }
 
-enum class Mode { sell, skip, simulated };
+enum class Mode { sell, bargain, skip, simulated };
 
 void visit(Book& book, Game& game, Store& s, Mode mode) {
     const auto& order = s.basket;
     const Seq orderNo = s.accounts.checks + s.accounts.missed + 1;
+    const auto offer = customerOffer(game.seed, s);
+    const bool expensive = !offer.discounted.empty();
+    Json details{{"guest",order.guest},{"order",orderNo},{"budget",offer.budget}};
     const bool shortage = std::any_of(order.items.begin(), order.items.end(),
         [&](const Quote& i) { return s.item(i.sku).qty < i.qty; });
-    if (mode == Mode::skip || (mode == Mode::simulated && shortage)) {
-        book.post(s, Kind::miss, order.items,
-            {{"guest",order.guest},{"order",orderNo},{"reason",shortage ? "Не хватило товара" : "Покупатель пропущен"}});
+    if (mode == Mode::skip || (mode == Mode::simulated && (shortage || expensive))) {
+        if (expensive && !shortage) ++book.overBudget;
+        details["reason"] = shortage ? "Не хватило товара" :
+            (expensive ? "Выше бюджета покупателя" : "Покупатель пропущен");
+        book.post(s, Kind::miss, order.items, details);
     } else {
-        const auto trigger = book.post(s, Kind::sale, order.items, {{"guest",order.guest},{"order",orderNo}});
+        require(!expensive || mode == Mode::bargain, "BUDGET", "Покупателю дорого. Предложите скидку или пропустите заказ.");
+        require(mode != Mode::bargain || expensive, "NO_OFFER", "Скидка для этой корзины не требуется.");
+        if (mode == Mode::bargain) {
+            details["original"] = order.items;
+            details["discount"] = total(order.items) - total(offer.discounted);
+        }
+        const auto& lines = mode == Mode::bargain ? offer.discounted : order.items;
+        const auto trigger = book.post(s, Kind::sale, lines, details);
         replenish(book, s, trigger);
     }
     if (++s.slot == s.capacity) {
@@ -240,6 +253,7 @@ Run execute(Game& game, int store, const Action& action, const Sink& sink) {
             book.post(s, Kind::purchase, cost(a.items));
         },
         [&](const Sell& a) { customer(a.basket, Mode::sell); },
+        [&](const Bargain& a) { customer(a.basket, Mode::bargain); },
         [&](const Skip& a) { customer(a.basket, Mode::skip); },
         [&](const Withdraw& a) {
             const auto allowed = available(s.accounts);
@@ -272,7 +286,7 @@ Run execute(Game& game, int store, const Action& action, const Sink& sink) {
     const Accounts diff{n.cash - before.cash, n.revenue - before.revenue, n.purchases - before.purchases,
         n.investments - before.investments, n.withdrawn - before.withdrawn, n.checks - before.checks,
         n.missed - before.missed, n.automated - before.automated};
-    return {diff, s.seq - seq, s.day - day, book.blocked, n.cash, book.lastAuto};
+    return {diff, s.seq - seq, s.day - day, book.blocked, book.overBudget, n.cash, book.lastAuto};
 }
 
 Json preview(const Game& game, const Command& command) {

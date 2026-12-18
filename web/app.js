@@ -76,7 +76,7 @@ function feedback(action,r,seq,forecast) {
     notify(message,'ok',goReceipt(a.seq))
   } else {
     const message = {
-      sell:'Продано на '+rub(r.revenue),skip:'Покупатель ушёл без покупки.',
+      sell:'Продано на '+rub(r.revenue),bargain:'Со скидкой · '+rub(r.revenue),skip:'Покупатель ушёл без покупки.',
       purchase:'Поставка принята · '+rub(r.purchases),withdraw:'В кошельке ещё '+rub(r.withdrawn),
       price:'Цена обновлена для следующих покупателей.',rule:'Правило сохранено.',
       reset:'Тренды спроса вернулись к 100%.',transfer:'Деньги переведены.',move:'Товар перемещён.'
@@ -86,7 +86,7 @@ function feedback(action,r,seq,forecast) {
 }
 
 async function run(action, {revision=ui.game.revision,forecast}={}) {
-  const visit = action.type === 'sell' || action.type === 'skip'
+  const visit = ['sell','skip','bargain'].includes(action.type)
   if (ui.busy || (visit && performance.now()-lastCustomer < 350)) return
   if (visit) lastCustomer = performance.now()
   const store = shop().id
@@ -142,7 +142,7 @@ async function dispatch(button) {
   const {do:cmd,sku,seq,store,id,period,before} = button.dataset
   if (['counter','stock','journal','report','growth'].includes(cmd)) { navigate(cmd); return }
   switch (cmd) {
-    case 'sell': case 'skip': return run({type:cmd,basket:shop().basket.id})
+    case 'sell': case 'bargain': case 'skip': return run({type:cmd,basket:shop().basket.id})
     case 'supply': return panels.supply(run,sku)
     case 'short': return panels.supply(run,null,true)
     case 'sku': return panels.editItem(run,sku)
