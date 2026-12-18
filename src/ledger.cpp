@@ -84,7 +84,7 @@ void forEachEntry(sql::Statement& rows, const std::function<void(const Entry&)>&
 }
 
 Entry getReceipt(sql::Database& db, int store, Seq seq) {
-    sql::Statement rows(db, "SELECT " + joinedColumns +
+    sql::Statement rows(db, std::string("SELECT ") + joinedColumns +
         " FROM operations o LEFT JOIN items i USING(store,seq) WHERE o.store=? AND o.seq=? ORDER BY i.position");
     rows.bind(store, seq);
     Entry e;

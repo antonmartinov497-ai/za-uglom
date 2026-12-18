@@ -179,7 +179,7 @@ int serve(const Options& opts) {
         {"Content-Security-Policy","default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
                                    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"}
     });
-    server.set_exception_handler([](const Request&, Response& res, std::exception_ptr ep) {
+    server.set_exception_handler([](const Request&, Response& res, const std::exception_ptr& ep) {
         try {
             std::rethrow_exception(ep);
         } catch (const Error& e) {

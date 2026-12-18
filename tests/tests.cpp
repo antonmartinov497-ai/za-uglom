@@ -151,6 +151,7 @@ void boundary() {
     rejects("BAD_SKU",[&]{ parseCommand(command(0,order("unlisted",1))); });
     rejects("INVALID_INPUT",[]{ validateKey("bad key="); });
     rejects("INVALID_INPUT",[]{ number("12x",1,100); });
+    rejects("INVALID_INPUT",[]{ number("",1,100); });
     rejects("INVALID_INPUT",[]{ number("9999999999999999999999",0,100); });
 }
 
@@ -203,6 +204,31 @@ void rules() {
     CHECK(refused.items[0].delta == 0 && refused.after == 5000);
     CHECK(low.store().accounts.purchases == 0);
     low.balanced();
+}
+
+void lastCash() {
+    Fixture f;
+    f.send({{"type","purchase"},{"items",Json::array({
+        line("bread",5),line("milk",5),line("cheese",10),line("apple",232)
+    })}});
+    CHECK(f.store().accounts.cash==0);
+    const auto empty = snapshot(f.db);
+    rejects("NO_CASH",[&]{ f.send(order("apple",1)); });
+    CHECK(snapshot(f.db)==empty);
+
+    // Both rules are affordable alone after the sale, but not together.
+    // Reversed input order must not affect priority.
+    const Json settings{{"skus",{"cheese","milk"}},{"rule",Rule{true,17,18}}};
+    CHECK(f.send({{"type","rule"},{"policy",settings}}).at("blocked")==2);
+    const auto run = f.send(sale());
+    CHECK(run.at("automated")==1 && run.at("blocked")==1 && run.at("purchases")==108);
+    const auto s = f.store();
+    CHECK(s.accounts.cash==82 && s.item("milk").qty==18 && s.item("cheese").qty==17);
+    const auto last = getReceipt(f.db,1,s.seq);
+    CHECK(last.kind==Kind::blocked && last.delta==0 && last.items.at(0).sku=="cheese");
+    CHECK(last.details.at("trigger")==s.seq-2);
+    CHECK(!available(s.accounts));
+    f.balanced();
 }
 
 void pricingAndLearning() {
@@ -373,10 +399,49 @@ void remoteRestock() {
     CHECK(orders.at("units")==42 && orders.at("lastSku")=="milk");
     CHECK(receipt.kind==Kind::automatic && receipt.details.at("trigger")==receipt.seq-1);
     CHECK(getReceipt(f.db,2,receipt.seq-1).kind==Kind::receive);
-    CHECK(f.store(2).item("milk").qty==45 && f.store(2).accounts.cash==dest.accounts.cash+1000-42*54);
+    CHECK(f.store(2).item("milk").qty==45 && f.store(2).accounts.cash==dest.accounts.cash+1000-42LL*54);
     CHECK(f.store().accounts.cash==source.accounts.cash-1000);
     f.balanced();
     f.balanced(2);
+}
+
+void pairedRollback() {
+    Fixture f;
+    f.network();
+    const auto before = snapshot(f.db);
+    const Json move{{"type","move"},{"to",1},{"items",Json::array({line("cake",2)})}};
+    f.db.exec(R"(CREATE TEMP TRIGGER fail_destination BEFORE INSERT ON operations
+        WHEN NEW.kind='accept' BEGIN SELECT RAISE(ABORT,'test destination failure'); END;)");
+    bool failed = false;
+    try { f.send(move,2); } catch (const sql::Failure&) { failed=true; }
+    CHECK(failed && before==snapshot(f.db));
+    f.db.exec("DROP TRIGGER fail_destination");
+    f.send(move,2);
+    CHECK(f.store(2).item("cake").qty==1);
+    f.balanced(1);
+    f.balanced(2);
+}
+
+void sameTimeline() {
+    Fixture a(201), b(201);
+    for (auto* f : {&a,&b}) {
+        f->send({{"type","price"},{"sku","choco"},{"price",270}});
+        f->send({{"type","rule"},{"policy",policy(f->store())}});
+        f->send(sale());
+    }
+    const auto longRun = a.send({{"type","simulate"},{"days",14}});
+    Seq operations = 0;
+    for (const int n : {1,2,4,7}) {
+        operations += b.send({{"type","simulate"},{"days",n}}).at("operations").get<Seq>();
+    }
+    CHECK(longRun.at("operations")==operations && longRun.at("overBudget").get<int>()>0);
+    auto one = snapshot(a.db), many = snapshot(b.db);
+    CHECK(one.at("revision")!=many.at("revision"));
+    one.erase("revision");
+    many.erase("revision");
+    CHECK(one==many); // Includes the exact same ledger head and next basket.
+    a.balanced();
+    b.balanced();
 }
 
 void rollbackOnStorageFailure() {
@@ -547,6 +612,7 @@ void competingWriters() {
     std::barrier gate(8);
     std::array<std::string,8> results;
     std::vector<std::jthread> pool;
+    pool.reserve(8);
     for (int i=0;i<8;i++) {
         pool.emplace_back([&,i]{
             gate.arrive_and_wait();
@@ -593,7 +659,7 @@ void queueAndSession() {
 }
 
 void mixedPlay() {
-    std::mt19937 random(17);
+    std::mt19937 random(17); // Reproduce failing sequences across test runs.
     for (int seed=0;seed<4;seed++) {
         Fixture f(seed);
         f.network();
@@ -610,7 +676,7 @@ void mixedPlay() {
                     case 1: f.send({{"type","withdraw"},{"amount",units*60}},id); break;
                     case 2: f.send({{"type","transfer"},{"amount",units*50},{"to",other}},id); break;
                     case 3: f.send({{"type","move"},{"to",other},{"items",Json::array({line(r.sku,units)})}},id); break;
-                    case 4: f.send({{"type","price"},{"sku",r.sku},{"price",p.buy+units*2}},id); break;
+                    case 4: f.send({{"type","price"},{"sku",r.sku},{"price",p.buy+units*2LL}},id); break;
                     case 5: f.send({{"type","reset"}},id); break;
                     case 6: f.send({{"type","rule"},{"policy",policy(prior,0,units)}},id); break;
                     case 7: f.send({{"type","skip"},{"basket",prior.basket.id}},id); break;
@@ -646,12 +712,15 @@ int main() {
         {"retry, conflict and stale revision",retry},
         {"personal wallet and replay",ownerAndTimeMachine},
         {"rules and insufficient funds",rules},
+        {"last ruble and competing rules in catalog order",lastCash},
         {"price lock, learning and reset",pricingAndLearning},
         {"visitor budget, explicit discount and price refusal",customerBudget},
         {"forecast equals committed run",forecast},
+        {"one long simulation equals four consecutive batches",sameTimeline},
         {"period sums, CSV, cursor and search",periodsAndPaging},
         {"network and paired movements",network},
         {"a transfer funds the recipient's pending rule",remoteRestock},
+        {"fault on the destination rolls back both stores",pairedRollback},
         {"injected failure rolls back the full receipt",rollbackOnStorageFailure},
         {"immutability and corruption detection",corruptionDetection},
         {"reject rehashed orders with wrong prices or triggers",commercialReplay},

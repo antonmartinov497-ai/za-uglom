@@ -10,7 +10,7 @@
 namespace shop {
 namespace {
 using sql::Statement;
-const std::string totalsSQL = R"(
+constexpr char totalsSQL[] = R"(
     count(*),
     coalesce(sum(delta) FILTER (WHERE kind='sale'),0),
     coalesce(sum(-delta) FILTER (WHERE kind IN ('purchase','auto')),0),
@@ -20,7 +20,7 @@ const std::string totalsSQL = R"(
     coalesce(sum(owner),0),coalesce(sum(delta),0))";
 
 Json aggregate(sql::Database& db, const std::string& where, const sql::Params& params) {
-    Statement query(db, "SELECT " + totalsSQL + " FROM operations o WHERE " + where);
+    Statement query(db, std::string("SELECT ") + totalsSQL + " FROM operations o WHERE " + where);
     query.params(params);
     if (!query.row()) throw std::runtime_error("Missing totals");
     return {{"count",query.integer(0)},{"revenue",query.integer(1)},{"purchases",query.integer(2)},
@@ -67,7 +67,7 @@ Json snapshot(sql::Database& db) {
     const auto game = loadGame(db);
     auto result = asJson(game);
     result["recent"] = Json::object();
-    Statement rows(db, "SELECT " + joinedColumns + R"( FROM operations o LEFT JOIN items i USING(store,seq)
+    Statement rows(db, std::string("SELECT ") + joinedColumns + R"( FROM operations o LEFT JOIN items i USING(store,seq)
         WHERE o.store=? AND o.seq>? ORDER BY o.seq DESC, i.position)");
     for (const auto& s : game.stores) {
         rows.bind(s.id, s.seq - 8);
@@ -146,7 +146,7 @@ Json report(sql::Database& db, const Filter& f) {
 
 void exportCsv(sql::Database& db, const Filter& filter, const std::function<bool(const std::string&)>& send) {
     Selection q(db, filter);
-    Statement rows(db, "SELECT " + joinedColumns + " FROM operations o LEFT JOIN items i USING(store,seq) WHERE " +
+    Statement rows(db, std::string("SELECT ") + joinedColumns + " FROM operations o LEFT JOIN items i USING(store,seq) WHERE " +
         q.where + " ORDER BY o.seq,i.position");
     rows.params(q.params);
     // One row per operation keeps SUM of the cash column meaningful even
@@ -173,6 +173,8 @@ void exportCsv(sql::Database& db, const Filter& filter, const std::function<bool
             }
         });
         if (out.tellp() > 0) send(out.str());
-    } catch (Cancelled&) { /* the browser closed the download */ }
+    } catch (const Cancelled&) {
+        return; // the browser closed the download
+    }
 }
 } // namespace shop

@@ -49,6 +49,7 @@ void list(const Json& v) {
 std::vector<Quantity> lines(const Json& array) {
     list(array);
     std::vector<Quantity> result;
+    result.reserve(array.size());
     std::set<std::string> ids;
     for (const auto& row : array) {
         fields(row, {"sku","qty"});
@@ -139,9 +140,11 @@ void validateKey(std::string_view key) {
 }
 
 Seq number(std::string_view value, Seq low, Seq high) {
+    valid(!value.empty(), "Пустой числовой параметр.");
     Seq result = 0;
-    const auto end = value.data() + value.size();
-    auto [pos, error] = std::from_chars(value.data(), end, result);
+    const auto* start = value.data();
+    const auto* end = start + value.size();
+    auto [pos, error] = std::from_chars(start, end, result);
     valid(error == std::errc{} && pos == end && result >= low && result <= high, "Проверьте числовой параметр.");
     return result;
 }

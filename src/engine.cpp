@@ -3,7 +3,6 @@
 #include "demand.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <set>
 
 namespace shop {
@@ -12,6 +11,7 @@ using std::to_string;
 
 std::vector<Quote> cost(const std::vector<Quantity>& order) {
     std::vector<Quote> result;
+    result.reserve(order.size());
     for (const auto& item : order) result.push_back({item.sku, item.qty, product(item.sku).buy});
     return result;
 }
@@ -23,6 +23,7 @@ Money total(const std::vector<Quote>& rows) {
 }
 
 void unlock(Store& s, int stage) {
+    s.stock.reserve(products.size());
     for (const auto& p : products) {
         if (p.stage <= stage && std::none_of(s.stock.begin(), s.stock.end(),
               [&](const Stock& r) { return r.sku == p.sku; })) {
@@ -73,9 +74,12 @@ public:
         e.parent = s.head;
         require(e.after >= 0, "NO_CASH",
             "Не хватает " + to_string(-e.after) + " ₽. Заказ отменён целиком. Деньги и товары на месте.");
-        std::set<std::string_view> unique;
+        // Baskets have at most 12 lines. Scan the reserved buffer in place,
+        // avoiding one tree allocation per item in a large simulation.
+        e.items.reserve(rows.size());
         for (const auto& r : rows) {
-            require(unique.insert(r.sku).second, "DUPLICATE", "Товары не должны повторяться.", 400);
+            require(std::none_of(e.items.begin(),e.items.end(),[&](const Line& l){ return l.sku==r.sku; }),
+                    "DUPLICATE", "Товары не должны повторяться.", 400);
             require(r.qty >= (direction ? 1 : 0) && r.qty <= maxQty && r.price > 0,
                     "BAD_LINE", "Проверьте количество и цену товара.", 400);
             const int before = s.item(r.sku).qty;
@@ -141,6 +145,7 @@ void setPolicy(Book& book, Store& s, const Policy& policy) {
     std::set<std::string> selected(policy.skus.begin(), policy.skus.end());
     require(!selected.empty() && policy.skus.size() == selected.size(), "BAD_RULE", "Проверьте товары.", 400);
     std::vector<Quote> rows;
+    rows.reserve(selected.size());
     for (const auto& sku : selected) rows.push_back({sku, 0, s.item(sku).price});
     const auto trigger = book.post(s, Kind::rule, rows, {{"rule",rule}});
     for (const auto& sku : selected) s.item(sku).rule = rule;
@@ -223,6 +228,7 @@ void expand(Book& book, Game& game, Store& s) {
         book.post(branch, Kind::opening, {}, {{"stage",3}});
         transfer(book, s, branch, step.funding);
         std::vector<Quantity> initial;
+        initial.reserve(branch.stock.size());
         for (const auto& r : branch.stock) initial.push_back({r.sku, 3});
         book.post(branch, Kind::purchase, cost(initial), {{"reason","Первые полки филиала"}});
     }

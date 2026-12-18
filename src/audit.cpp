@@ -256,7 +256,7 @@ Json audit(sql::Database& db, int store, Seq at) {
     const auto& s = game.at(store);
     const auto end = at ? at : s.seq;
     require(end > 0 && end <= s.seq, "NOT_FOUND", "Этой операции нет.", 404);
-    sql::Statement rows(db, "SELECT " + joinedColumns + R"( FROM operations o LEFT JOIN items i USING(store,seq)
+    sql::Statement rows(db, std::string("SELECT ") + joinedColumns + R"( FROM operations o LEFT JOIN items i USING(store,seq)
         WHERE o.store=? AND o.seq<=? ORDER BY o.seq,i.position)");
     rows.bind(store,end);
     Replay replay;
