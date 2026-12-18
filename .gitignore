@@ -1,0 +1,14 @@
+node_modules/
+data/
+*.db
+*.db-*
+*.sqlite*
+coverage/
+playwright-report/
+test-results/
+*.log
+.env
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
