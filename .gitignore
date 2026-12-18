@@ -1,4 +1,14 @@
 node_modules/
+build*/
+out/
+.vs/
+CMakeUserPresets.json
+*.user
+*.VC.db
+*.exe
+*.obj
+*.pdb
+*.ilk
 data/
 *.db
 *.db-*
