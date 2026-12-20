@@ -9,7 +9,7 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 
 export async function server(executable) {
   if (!executable) throw new Error('Pass the compiled server path as the first argument')
-  const binary = path.resolve(executable)
+  let binary = path.resolve(executable)
   const base = path.dirname(binary)
   const temp = await mkdtemp(path.join(base,'shop-check-'))
   await mkdir(path.join(temp,'тест игры'))
@@ -67,7 +67,12 @@ export async function server(executable) {
       if (!r.ok) throw new Error('Request '+path+' returned '+r.status)
       return r.json()
     },
-    async restart() { await stop();await start() },
+    async restart(replacement) {
+      await stop()
+      if (replacement) binary = path.resolve(replacement)
+      await start()
+    },
+    stop,
     close
   }
 }

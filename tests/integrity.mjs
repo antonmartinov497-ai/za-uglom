@@ -133,6 +133,79 @@ async function crashRecovery() {
   console.log('Crash OK. Interrupted at',bytes,'WAL bytes. Rolled back, then replayed',retry.run.operations,'operations exactly once.')
 }
 
+async function rewindRecovery(large,total) {
+  // The synchronous independent reader can outlive the HTTP keep-alive.
+  // Let Node process idle socket close events before reusing its pool.
+  await yieldOnce()
+  await yieldOnce()
+  console.log('Reading the opening and historical day 450 at',elapsed())
+  const start = await s.json('/api/time?store=1&seq=1')
+  const past = await s.json('/api/time?store=2&day=450')
+  assert.equal(past.shops[1].day,450)
+  assert.equal(past.shops[1].slot,0)
+  assert.equal(past.shops[1].seq,past.last)
+  assert.deepEqual(await s.json(),large)
+  const before = performance.now()
+  console.log('Forking the large network at',elapsed())
+  // Start reading a long export, roll back to the kiosk (where the branch
+  // doesn't exist), then finish the download against the initial snapshot.
+  const csv=await s.get('/api/export.csv?store=2&timeline=1')
+  assert.equal(csv.status,200)
+  const branch = await s.post('/api/time',{revision:large.revision,store:1,seq:1},'branch-before-crash')
+  assert.equal(branch.status,200)
+  const lines=(await csv.text()).trim().split('\n').slice(1)
+  assert.equal(lines.length,large.shops[1].seq)
+  assert.equal(lines.at(-1).split(';').at(-1),large.shops[1].head)
+  assert.equal(lines.reduce((sum,row)=>sum+Number(row.split(';')[7]),0),large.shops[1].cash)
+  assert.equal((await s.get('/api/export.csv?store=2&timeline=1')).status,409)
+  const kiosk = await s.json()
+  assert.deepEqual(kiosk.shops,start.shops)
+  assert.equal(kiosk.timelineCount,2)
+  assert.equal(kiosk.timeline,2)
+  await issue({type:'price',sku:'milk',price:99})
+  const divergent = await s.json()
+  openCheck(db=>{
+    assert.equal(db.prepare('SELECT count(*) n FROM events').get().n,total+1)
+    assert.equal(db.prepare('SELECT count(*) n FROM operations').get().n,2)
+    assert.equal(db.prepare('SELECT count(*) n FROM events WHERE store=1 AND seq=1').get().n,1)
+    assert.equal(db.prepare('SELECT count(*) n FROM events WHERE store=1 AND seq=2').get().n,2)
+    reconcile(db)
+  })
+
+  // The target path is large enough that validation holds the writer lock.
+  // Detect BEGIN IMMEDIATE externally, then stop only our disposable server.
+  const body={revision:divergent.revision,timeline:1}
+  console.log('Intercepting the return transaction at',elapsed())
+  const resume=()=>s.post('/api/time',body,'resume-after-crash')
+  const probe=new DatabaseSync(s.database,{timeout:0})
+  let busy=false,finished=false
+  const inFlight=resume().then(r=>r.status,()=>null).finally(()=>{finished=true})
+  try {
+    const deadline=performance.now()+15000
+    while(!busy && !finished && performance.now()<deadline) {
+      await yieldOnce()
+      try { probe.exec('BEGIN IMMEDIATE; ROLLBACK') }
+      catch(e) { if(e.errcode===5)busy=true;else throw e }
+    }
+    assert(busy && !finished,'Could not observe the active writer')
+    assert.deepEqual(await s.json(),divergent)
+    console.log('Old branch still visible to concurrent reader at',elapsed())
+    await s.restart()
+    assert.equal(await inFlight,null)
+  }finally{probe.close()}
+  assert.deepEqual(await s.json(),divergent)
+  console.log('Retrying switch at',elapsed())
+  const reply=await (await resume()).json()
+  assert.equal(reply.timeline,1)
+  assert.deepEqual(await (await resume()).json(),reply)
+  const returned=await s.json()
+  assert.deepEqual(returned,{...large,revision:divergent.revision+1,timelineCount:2})
+  await s.restart()
+  assert.deepEqual(await s.json(),returned)
+  console.log('Rewind OK. Shared opening, diverging receipts, aborted switch and durable retry in',
+    Math.round(performance.now()-before),'ms.')
+}
+
 async function checkReport(store,from,to) {
   const r = await s.json(`/api/report?store=${store}&from=${from}&to=${to}`)
   const {opening,closing,totals:t,bySku} = r
@@ -215,6 +288,7 @@ try {
   assert(total>=100000)
   console.log('On disk:',total,'entries by',elapsed(),'(includes setup, crash and retry)')
   for (const shop of final.shops) {
+    console.log('Recalculating periods and receipts of shop',shop.id,'at',elapsed())
     await checkReport(shop.id,1,shop.day)
     await checkReport(shop.id,5,11)
     await checkReport(shop.id,shop.day-1,shop.day)
@@ -227,10 +301,11 @@ try {
     reconcile(db)
     assert.equal(hashAll(db),total)
   })
+  await rewindRecovery(final,total)
   const proof = inspect(s.database,0)
+  assert.equal(proof.history.ok,true)
+  assert.equal(proof.history.timelines,2)
   assert.equal(proof.shops.reduce((n,r)=>n+r.verified,0),total)
   assert.deepEqual(proof.shops.map(r=>r.head),final.shops.map(r=>r.head))
-  await s.restart()
-  assert.deepEqual(await s.json(),final)
   console.log('Integrity OK. Independent SQL, SHA-256, foreign keys, periods, cursor and restart verified in',elapsed(),'total.')
 } finally { await s.close() }
