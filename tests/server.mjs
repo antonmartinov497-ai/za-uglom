@@ -9,11 +9,29 @@ export const root = fileURLToPath(new URL('../', import.meta.url))
 
 export async function server(executable) {
   if (!executable) throw new Error('Pass the compiled server path as the first argument')
-  let binary = path.resolve(executable)
+  const binary = path.resolve(executable)
   const base = path.dirname(binary)
   const temp = await mkdtemp(path.join(base,'shop-check-'))
-  await mkdir(path.join(temp,'тест игры'))
   const database = path.join(temp,'тест игры','demo.sqlite')
+  const servers = []
+  async function startPeer() {
+    const peer = await instance(binary,temp,database)
+    servers.push(peer)
+    return peer
+  }
+  async function close() {
+    await Promise.all(servers.map(peer=>peer.stop()))
+    // Only the fresh mkdtemp directory owned by this process.
+    if (path.dirname(temp) !== base || !path.basename(temp).startsWith('shop-check-')) throw new Error('Invalid test path')
+    await rm(temp,{recursive:true,force:true,maxRetries:3})
+  }
+  try {
+    await mkdir(path.dirname(database))
+    return Object.assign(await startPeer(),{startPeer,close})
+  } catch(e) { await close(); throw e }
+}
+
+async function instance(binary,temp,database) {
   let child
   let url
   async function start() {
@@ -44,13 +62,7 @@ export async function server(executable) {
       await closed
     }
   }
-  async function close() {
-    await stop()
-    // Only the fresh mkdtemp directory owned by this process.
-    if (path.dirname(temp) !== base || !path.basename(temp).startsWith('shop-check-')) throw new Error('Invalid test path')
-    await rm(temp,{recursive:true,force:true,maxRetries:3})
-  }
-  try { await start() } catch (e) { await close(); throw e }
+  try { await start() } catch (e) { await stop(); throw e }
   return {
     database,
     get url() { return url },
@@ -72,7 +84,6 @@ export async function server(executable) {
       if (replacement) binary = path.resolve(replacement)
       await start()
     },
-    stop,
-    close
+    stop
   }
 }
