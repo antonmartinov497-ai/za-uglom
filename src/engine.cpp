@@ -248,7 +248,7 @@ Game startGame(std::uint32_t seed, const Sink& sink) {
 }
 
 // The caller owns a fresh aggregate per transaction and discards it on error.
-Run execute(Game& game, int store, const Action& action, const Sink& sink) {
+Run execute(Game& game, int store, const Action& action, const Sink& sink, const Boundary& finished) {
     auto& s = game.at(store);
     const auto before = s.accounts;
     const auto seq = s.seq;
@@ -283,15 +283,22 @@ Run execute(Game& game, int store, const Action& action, const Sink& sink) {
         [&](const Policy& a) { setPolicy(book, s, a); },
         [&](const Simulate& a) {
             require(a.days > 0 && a.days <= maxDays, "BAD_DAYS", "Выберите от 1 до 180 дней.", 400);
-            if (a.policy) setPolicy(book, s, *a.policy);
+            if (a.policy) {
+                setPolicy(book, s, *a.policy);
+                if (finished) finished(game);
+            }
             const int end = s.day + a.days;
-            while (s.day < end) visit(book, game, s, Mode::simulated);
+            while (s.day < end) {
+                visit(book, game, s, Mode::simulated);
+                if (finished) finished(game);
+            }
         },
         [&](Expand) { expand(book, game, s); },
         [&](Reset) { adapt(book, s, true); },
         [&](const Transfer& a) { transfer(book, s, game.at(a.to), a.amount); },
         [&](const Move& a) { transfer(book, s, game.at(a.to), 0, cost(a.items)); }
     }, action);
+    if (finished && !std::holds_alternative<Simulate>(action)) finished(game);
 
     const auto& n = s.accounts;
     const Accounts diff{n.cash - before.cash, n.revenue - before.revenue, n.purchases - before.purchases,

@@ -1,6 +1,7 @@
 #include "queries.hpp"
 #include "repository.hpp"
 #include "schema.hpp"
+#include "timeline.hpp"
 #include <numeric>
 
 namespace shop {
@@ -9,8 +10,8 @@ namespace shop {
 // and pins one read transaction for SQLite checks, SQL and both replays.
 Json verifySave(sql::Database& db) {
     sql::Statement version(db,"PRAGMA user_version");
-    if (!version.row() || version.small(0)!=2) {
-        throw std::runtime_error("Unsupported schema. Expected a version 2 game.");
+    if (!version.row() || (version.small(0)!=2 && version.small(0)!=3)) {
+        throw std::runtime_error("Unsupported schema. Expected a version 2 or 3 game.");
     }
     sql::Statement integrity(db,"PRAGMA integrity_check(1)");
     if (!integrity.row()) throw std::runtime_error("No result from SQLite integrity_check");
@@ -43,7 +44,10 @@ Json verifySave(sql::Database& db) {
                          {"ok",replay.at("ok")},{"error",replay.at("error")}});
         if (!replay.at("ok").get<bool>()) ok = false;
     }
-    return {{"ok",ok},{"schema",version.small(0)},{"revision",game.revision},{"integrity",status},
+    const auto history = version.small(0)==3 ? checkHistory(db,game) : Json(nullptr);
+    const int historyIssues = !history.is_null() && !history.at("ok").get<bool>() ? 1 : 0;
+    return {{"ok",ok && historyIssues==0},{"schema",version.small(0)},{"revision",game.revision},{"integrity",status},
+            {"timeline",game.timeline},{"historyIssues",historyIssues},{"history",history},
             {"foreignKeyErrors",foreignKeys},{"sqlDifferences",differences},{"examples",examples},{"shops",shops}};
 }
 } // namespace shop

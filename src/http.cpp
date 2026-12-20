@@ -5,11 +5,13 @@
 #include "queries.hpp"
 #include "repository.hpp"
 #include "validation.hpp"
+#include "timeline.hpp"
 #include <httplib.h>
 #include <array>
 #include <set>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <fstream>
 #include <unordered_map>
 #ifdef _WIN32
@@ -70,6 +72,26 @@ Filter filterOf(const Request& req) {
     return filter;
 }
 
+// A receipt number may refer to another sale after a fork. Old tabs should
+// refresh rather than silently mixing the old counter with the new journal.
+void sameTimeline(sql::Database& db, Seq expected) {
+    if (!expected) return;
+    sql::Statement q(db,"SELECT id FROM timelines WHERE active=1");
+    require(q.row() && q.integer(0)==expected,"STALE","Открыта другая партия. Обновите страницу.");
+}
+
+Seq expectedTimeline(const Request& req) {
+    return req.has_param("timeline") ? number(req.get_param_value("timeline"),1,9007199254740991LL) : 0;
+}
+
+// Validation and streaming must see the same WAL snapshot. A different tab
+// may switch to a timeline without this shop after headers have been sent.
+struct CsvSnapshot {
+    sql::Database db;
+    sql::Tx transaction;
+    explicit CsvSnapshot(const std::string& path) : db(path,sql::Access::reader),transaction(db) {}
+};
+
 void api(Server& server, const std::string& path) {
     server.Get("/api/health", [](const Request&, Response& res) { respond(res, {{"ok",true}}); });
     server.Get(R"(/api/(state|journal|report|audit|receipt))", [path](const Request& req, Response& res) {
@@ -77,6 +99,7 @@ void api(Server& server, const std::string& path) {
         sql::Database db(path, sql::Access::reader);
         sql::Tx tx(db);
         const auto route = req.matches[1].str();
+        sameTimeline(db,expectedTimeline(req));
         if (route == "state") {
             auto state = snapshot(db);
             state["catalog"] = catalog();
@@ -90,23 +113,42 @@ void api(Server& server, const std::string& path) {
         }
         tx.commit();
     });
+    server.Get(R"(/api/(time|timelines))", [path](const Request& req, Response& res) {
+        sql::Database db(path,sql::Access::reader);
+        sql::Tx tx(db);
+        sameTimeline(db,expectedTimeline(req));
+        const auto game = loadForCommand(db);
+        constexpr Seq maxId = 9007199254740991LL;
+        if (req.has_param("revision"))
+            require(number(req.get_param_value("revision"),0,maxId)==game.revision,
+                    "STALE","Партия изменилась. Откройте машину времени ещё раз.");
+        if (req.matches[1].str()=="timelines") {
+            respond(res,listTimelines(db,game));
+        } else {
+            const auto store = filterOf(req).store;
+            const auto seq = req.has_param("seq") ? number(req.get_param_value("seq"),1,maxId) : 0;
+            const int day = req.has_param("day") ?
+                static_cast<int>(number(req.get_param_value("day"),1,std::numeric_limits<int>::max())) : 0;
+            respond(res,inspectMoment(db,game,store,seq,day));
+        }
+        tx.commit();
+    });
     server.Get("/api/export[.]csv", [path](const Request& req, Response& res) {
         const auto filter = filterOf(req);
+        const auto view=std::make_shared<CsvSnapshot>(path);
+        sameTimeline(view->db,expectedTimeline(req));
         {
-            sql::Database db(path, sql::Access::reader);
-            sql::Statement stmt(db, "SELECT 1 FROM shops WHERE id=?");
+            sql::Statement stmt(view->db, "SELECT 1 FROM shops WHERE id=?");
             stmt.bind(filter.store);
             require(stmt.row(), "NOT_FOUND", "Точка не открыта.", 404);
         }
         res.set_header("Content-Disposition","attachment; filename=journal.csv");
         res.set_header("Cache-Control","no-store");
         res.set_chunked_content_provider("text/csv; charset=utf-8",
-            [filter,path](std::size_t, httplib::DataSink& sink) {
+            [filter,view](std::size_t, httplib::DataSink& sink) {
                 try {
-                    sql::Database db(path, sql::Access::reader);
-                    sql::Tx tx(db);
-                    exportCsv(db, filter, [&](const std::string& part) { return sink.write(part.data(), part.size()); });
-                    tx.commit();
+                    exportCsv(view->db,filter,[&](const std::string& part){return sink.write(part.data(),part.size());});
+                    view->transaction.commit();
                     sink.done();
                     return true;
                 } catch (const std::exception& e) {
@@ -123,12 +165,13 @@ void api(Server& server, const std::string& path) {
         tx.commit();
         respond(res, preview(game,command));
     });
-    server.Post("/api/command", [path](const Request& req, Response& res) {
+    server.Post(R"(/api/(command|time))", [path](const Request& req, Response& res) {
         const auto request = body(req);
         require(req.get_header_value_count("Idempotency-Key")==1, "INVALID_INPUT",
                 "Нужен один ключ операции Idempotency-Key.",400);
         sql::Database db(path);
-        respond(res, applyCommand(db, req.get_header_value("Idempotency-Key"), request));
+        const auto key = req.get_header_value("Idempotency-Key");
+        respond(res, req.matches[1].str()=="time" ? applyTravel(db,key,request) : applyCommand(db,key,request));
     });
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ZaUglom VERSION 1.0.0 LANGUAGES C CXX)
+project(ZaUglom VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,15 +31,23 @@ target_compile_definitions(sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_E
   SQLITE_DEFAULT_FOREIGN_KEYS=1 SQLITE_DQS=0 SQLITE_TRUSTED_SCHEMA=0)
 target_link_libraries(sqlite PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS db/schema.sql db/002_snapshot.sql db/reconcile.sql)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS db/schema.sql db/002_snapshot.sql
+  db/003_history.sql db/003_activate.sql db/reconcile.sql)
 file(READ db/schema.sql SCHEMA)
 file(READ db/002_snapshot.sql SNAPSHOT_MIGRATION)
+file(READ db/003_history.sql HISTORY_SCHEMA)
+file(READ db/003_activate.sql HISTORY_ACTIVATE)
 file(READ db/reconcile.sql RECONCILE)
 configure_file(db/schema.hpp.in generated/schema.hpp @ONLY)
+# An explicit edge also supports incremental Ninja builds when MSVC emits
+# localized /showIncludes output in a different Windows code page.
+set_property(SOURCE src/repository.cpp src/verify.cpp APPEND PROPERTY OBJECT_DEPENDS
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/schema.hpp")
 
 add_library(core STATIC
   src/catalog.cpp src/demand.cpp src/engine.cpp src/validation.cpp
-  src/sql.cpp src/repository.cpp src/ledger.cpp src/queries.cpp src/audit.cpp src/verify.cpp)
+  src/sql.cpp src/repository.cpp src/ledger.cpp src/queries.cpp src/audit.cpp src/verify.cpp
+  src/timeline.cpp src/playback.cpp src/history_check.cpp src/migration.cpp)
 target_include_directories(core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(core SYSTEM PUBLIC third_party)
 target_link_libraries(core PUBLIC sqlite Threads::Threads)
@@ -63,7 +71,10 @@ target_link_libraries(shop-demo PRIVATE core)
 if(BUILD_TESTING)
   add_executable(shop-tests tests/tests.cpp)
   target_link_libraries(shop-tests PRIVATE core)
+  add_executable(history-tests tests/time.cpp)
+  target_link_libraries(history-tests PRIVATE core)
   add_test(NAME economy COMMAND shop-tests)
+  add_test(NAME history COMMAND history-tests)
   add_test(NAME simulation COMMAND shop-demo --days 10)
 endif()
 

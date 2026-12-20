@@ -3,6 +3,8 @@
 #include "ledger.hpp"
 #include "schema.hpp"
 #include "validation.hpp"
+#include "timeline.hpp"
+#include "queries.hpp"
 
 namespace shop {
 namespace {
@@ -16,7 +18,12 @@ std::string checksum(const Game& game) {
         stores.push_back(Json::array({s.id,s.day,s.slot,s.capacity,s.learningDays,s.accounts,
                                       s.basket,s.stock,s.seq,s.head}));
     }
-    return sha256(Json::array({game.revision,game.stage,game.seed,stores}).dump());
+    auto content = Json::array({game.revision,game.stage,game.seed,stores});
+    if (game.moment) {
+        content.push_back(game.timeline);
+        content.push_back(game.moment);
+    }
+    return sha256(content.dump());
 }
 
 void persist(sql::Database& db, const Game& game) {
@@ -54,17 +61,45 @@ void initialize(sql::Database& db, std::uint32_t seed) {
         if (!info.row()) throw std::runtime_error("Missing database version");
         version = info.small(0);
     }
+    if (version<0 || version>3)
+        throw std::runtime_error("Unknown database version. Existing file was not changed.");
     if (version == 0) {
         db.exec(schema);
         db.exec(snapshotMigration);
-        Appender ledger(db);
+        db.exec(historySchema);
+        db.exec(historyActivate);
+        HistoryWriter ledger(db,0);
         auto game = startGame(seed, [&](const Entry& entry) { return ledger.append(entry); });
+        ledger.finish(game);
+        game.moment = ledger.tip();
+        startTimeline(db,game);
         persist(db, game);
-    } else if (version == 1) {
-        db.exec(snapshotMigration);
-        Statement(db,"UPDATE game SET checksum=? WHERE id=1").write(checksum(loadGame(db)));
-    } else if (version != 2) {
-        throw std::runtime_error("Unknown database version. Existing file was not changed.");
+    } else if (version<3) {
+        // A missing command would make a later retry ambiguous. Check this
+        // before any schema change, including the v1 checksum migration.
+        {
+            Statement history(db,R"(SELECT count(*),count(DISTINCT json_extract(result,'$.revision')),
+              (SELECT revision FROM game WHERE id=1),
+              count(*) FILTER (WHERE json_type(result,'$.revision') IS NOT 'integer'
+                OR json_extract(result,'$.revision') NOT BETWEEN 1 AND (SELECT revision FROM game WHERE id=1))
+              FROM commands)");
+            require(history.row() && history.integer(0)==history.integer(1)
+                    && history.integer(0)==history.integer(2) && !history.integer(3),
+                    "DAMAGED_SAVE","Неполная история команд. Обновление сохранения отменено.");
+        }
+        if (version==1) {
+            db.exec(snapshotMigration);
+            Statement(db,"UPDATE game SET checksum=? WHERE id=1").write(checksum(loadGame(db)));
+        }
+        auto game = loadForCommand(db);
+        for (const auto& s : game.stores)
+            require(audit(db,s.id).at("ok").get<bool>(),"DAMAGED_SAVE","Старое сохранение не прошло сверку.");
+        db.exec(historySchema);
+        migrateHistory(db,game);
+        db.exec(historyActivate);
+        startTimeline(db,game);
+        persist(db,game);
+        checkPosition(db,game);
     }
     tx.commit();
 }
@@ -76,6 +111,13 @@ Game loadGame(sql::Database& db) {
     game.revision = state.integer(0);
     game.stage = state.small(1);
     game.seed = static_cast<std::uint32_t>(state.integer(2));
+    Statement version(db,"PRAGMA user_version");
+    if (version.row() && version.integer(0)>=3) {
+        Statement q(db,"SELECT id,tip FROM timelines WHERE active=1");
+        require(q.row(),"DAMAGED_SAVE","В сохранении не найдена активная партия.");
+        game.timeline = q.integer(0);
+        game.moment = q.integer(1);
+    }
 
     Statement shops(db, R"(SELECT id,day,slot,capacity,learning_days,basket,cash,revenue,purchases,
         investments,withdrawn,checks,missed,automated,seq,head FROM shops ORDER BY id)");
@@ -110,7 +152,7 @@ bool validSnapshot(sql::Database& db, const Game& game) {
         tail.bind(s.id);
         if (!tail.row() || tail.integer(0)!=s.seq || tail.text(1)!=s.head) return false;
     }
-    return true;
+    return !game.moment || validTimeline(db,game);
 }
 
 Game loadForCommand(sql::Database& db) {
@@ -120,10 +162,10 @@ Game loadForCommand(sql::Database& db) {
     return game;
 }
 
-Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Json& payload) {
-    validateKey(idempotencyKey);
-    const auto command = parseCommand(payload);
-    const auto fingerprint = sha256(payload.dump());
+namespace {
+template<class Work>
+Json transact(sql::Database& db, const std::string& idempotencyKey, const std::string& fingerprint,
+              Seq revision, bool travelling, Work work) {
     sql::Tx tx(db, sql::Access::writer);
     // A retry after a lost response has a stale revision by definition.
     // Always check the stored response first, under the same write lock.
@@ -136,15 +178,40 @@ Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Js
         return result;
     }
     auto game = loadForCommand(db);
-    require(game.revision == command.revision, "STALE", "Данные уже изменились. Проверьте обновлённую кассу.");
-    Appender ledger(db);
-    auto run = execute(game, command.store, command.action,
-        [&](const Entry& entry) { return ledger.append(entry); });
+    require(game.revision == revision, "STALE", "Данные уже изменились. Проверьте обновлённую кассу.");
+    const auto response = work(game);
     ++game.revision;
     persist(db, game);
-    Json result = {{"revision",game.revision},{"run",asJson(run)}};
+    saveTimeline(db,game);
+    if (travelling) checkPosition(db,game);
+    Json result = response;
+    result["revision"] = game.revision;
     Statement(db, "INSERT INTO commands VALUES (?,?,?)").write(idempotencyKey, fingerprint, result.dump());
     tx.commit();
     return result;
+}
+} // namespace
+
+Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Json& payload) {
+    validateKey(idempotencyKey);
+    const auto command = parseCommand(payload);
+    return transact(db,idempotencyKey,sha256(payload.dump()),command.revision,false,[&](Game& game) {
+        HistoryWriter ledger(db,game.moment);
+        const auto run = execute(game,command.store,command.action,
+            [&](const Entry& e){ return ledger.append(e); },
+            [&](const Game& complete){ ledger.finish(complete); });
+        game.moment = ledger.tip();
+        return Json{{"run",asJson(run)}};
+    });
+}
+
+Json applyTravel(sql::Database& db, const std::string& idempotencyKey, const Json& payload) {
+    validateKey(idempotencyKey);
+    const auto request = parseTravel(payload);
+    return transact(db,idempotencyKey,sha256("time:"+payload.dump()),request.revision,true,[&](Game& game) {
+        const auto source = game.timeline;
+        changeTimeline(db,game,request);
+        return Json{{"timeline",game.timeline},{"previous",source},{"moment",game.moment}};
+    });
 }
 } // namespace shop

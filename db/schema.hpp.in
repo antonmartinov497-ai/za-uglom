@@ -2,5 +2,7 @@
 namespace shop {
 inline constexpr char schema[] = R"sql(@SCHEMA@)sql";
 inline constexpr char snapshotMigration[] = R"sql(@SNAPSHOT_MIGRATION@)sql";
+inline constexpr char historySchema[] = R"sql(@HISTORY_SCHEMA@)sql";
+inline constexpr char historyActivate[] = R"sql(@HISTORY_ACTIVATE@)sql";
 inline constexpr char reconcileQuery[] = R"sql(@RECONCILE@)sql";
 }

@@ -1,83 +1,7 @@
-#include "catalog.hpp"
-#include "demand.hpp"
-#include "engine.hpp"
-#include "ledger.hpp"
-#include "queries.hpp"
-#include "repository.hpp"
-#include "validation.hpp"
-#include <algorithm>
-#include <array>
-#include <barrier>
-#include <filesystem>
-#include <iostream>
-#include <random>
-#include <set>
-#include <thread>
+#include "support.hpp"
 
-// No testing framework or network access required. Checks stay on in Release.
 namespace {
-using namespace shop;
-
-#define CHECK(expression) do { if (!(expression)) throw std::runtime_error( \
-    std::string(#expression) + " at line " + std::to_string(__LINE__)); } while (false)
-
-template<class F> void rejects(const std::string& code, F fn) {
-    try { fn(); }
-    catch (const Error& e) { CHECK(e.code == code); return; }
-    throw std::runtime_error("Expected rejection: " + code);
-}
-
-Json command(Seq revision, const Json& action, int store = 1) {
-    return {{"revision",revision},{"store",store},{"action",action}};
-}
-Json sale(std::string id = "1-1-0") { return {{"type","sell"},{"basket",id}}; }
-Json line(const std::string& sku, int qty) { return {{"sku",sku},{"qty",qty}}; }
-Json order(const std::string& sku, int qty) {
-    return {{"type","purchase"},{"items",Json::array({line(sku,qty)})}};
-}
-Json policy(const Store& s, int floor = 3, int target = 12) {
-    auto list = Json::array();
-    for (const auto& r : s.stock) list.push_back(r.sku);
-    return {{"skus",list},{"rule",Rule{true,floor,target}}};
-}
-
-struct Fixture {
-    sql::Database db{":memory:"};
-    Seq revision = 0;
-    explicit Fixture(std::uint32_t seed = 4711) { initialize(db,seed); }
-
-    Json send(const Json& action, int store = 1) {
-        auto body = command(revision,action,store);
-        auto result = applyCommand(db, "test-key-" + std::to_string(revision), body);
-        ++revision;
-        CHECK(result.at("revision") == revision);
-        return result.at("run");
-    }
-    Store store(int id = 1) { return loadGame(db).at(id); }
-    Json simulate(int days, int id = 1) {
-        return send({{"type","simulate"},{"days",days},{"policy",policy(store(id))}},id);
-    }
-    void network() {
-        simulate(4);
-        send({{"type","expand"}});
-        simulate(10);
-        send({{"type","expand"}});
-    }
-    void balanced(int id = 1) {
-        CHECK(audit(db,id).at("ok").get<bool>());
-        const auto s = store(id);
-        Filter filter;
-        filter.store = id;
-        const auto t = journal(db,filter).at("totals");
-        CHECK(t.at("net") == s.accounts.cash);
-        CHECK(t.at("revenue") == s.accounts.revenue);
-        CHECK(t.at("withdrawn") == s.accounts.withdrawn);
-        CHECK(t.at("count") == s.seq);
-        CHECK(t.at("investments") == s.accounts.investments);
-        CHECK(t.at("purchases") == s.accounts.purchases);
-    }
-};
-
+using namespace checks;
 void trade() {
     Fixture f;
     const auto initial = f.store();
@@ -410,7 +334,7 @@ void pairedRollback() {
     f.network();
     const auto before = snapshot(f.db);
     const Json move{{"type","move"},{"to",1},{"items",Json::array({line("cake",2)})}};
-    f.db.exec(R"(CREATE TEMP TRIGGER fail_destination BEFORE INSERT ON operations
+    f.db.exec(R"(CREATE TEMP TRIGGER fail_destination BEFORE INSERT ON events
         WHEN NEW.kind='accept' BEGIN SELECT RAISE(ABORT,'test destination failure'); END;)");
     bool failed = false;
     try { f.send(move,2); } catch (const sql::Failure&) { failed=true; }
@@ -449,7 +373,7 @@ void rollbackOnStorageFailure() {
     const auto held = snapshot(f.db);
     // Fail between two inserts of a multi-item receipt. The entire transaction
     // including the idempotency key and the first line must be retryable.
-    f.db.exec(R"(CREATE TEMP TRIGGER fail_second BEFORE INSERT ON items
+    f.db.exec(R"(CREATE TEMP TRIGGER fail_second BEFORE INSERT ON event_items
         WHEN NEW.position=1 BEGIN SELECT RAISE(ABORT,'test fault'); END;)");
     bool failed = false;
     try { f.send(sale()); }
@@ -465,7 +389,11 @@ void corruptionDetection() {
     Fixture f;
     f.send(sale());
     for (const auto* query : {"DELETE FROM operations", "UPDATE operations SET day=4",
-                               "DELETE FROM items", "UPDATE items SET price=400"}) {
+                               "DELETE FROM items", "UPDATE items SET price=400",
+                               "DELETE FROM events", "UPDATE events SET day=4",
+                               "DELETE FROM event_items", "UPDATE event_items SET price=400",
+                               "DELETE FROM moments", "UPDATE moments SET actor=2",
+                               "DELETE FROM commands", "UPDATE commands SET result='{}'"}) {
         bool denied = false;
         try { f.db.exec(query); } catch (const std::runtime_error&) { denied=true; }
         CHECK(denied);
@@ -476,7 +404,7 @@ void corruptionDetection() {
     f.db.exec("UPDATE stock SET qty=qty-1 WHERE sku='milk'");
     f.balanced();
     // In-memory disposable DB only. Model a corrupted row beneath the guard.
-    f.db.exec("DROP TRIGGER immutable_items; UPDATE items SET price=price+1 WHERE seq=2 AND sku='milk'");
+    f.db.exec("DROP TRIGGER immutable_items; UPDATE event_items SET price=price+1 WHERE seq=2 AND sku='milk'");
     const auto proof = audit(f.db,1);
     CHECK(!proof.at("ok").get<bool>() && proof.at("verified") == 1);
 }
@@ -490,11 +418,11 @@ void commercialReplay() {
     // even has a fresh digest. A cash-only replay would accept the prefix.
     f.db.exec(R"(DROP TRIGGER immutable_items;
         DROP TRIGGER immutable_operations;
-        UPDATE items SET price=price+5 WHERE seq=2 AND sku='bread';
-        UPDATE items SET price=price-5 WHERE seq=2 AND sku='milk';)");
+        UPDATE event_items SET price=price+5 WHERE seq=2 AND sku='bread';
+        UPDATE event_items SET price=price-5 WHERE seq=2 AND sku='milk';)");
     const auto changed = getReceipt(f.db,1,2);
     CHECK(changed.delta==190 && changed.items.at(0).price==50 && changed.items.at(1).price==80);
-    sql::Statement(f.db,"UPDATE operations SET hash=? WHERE seq=2").write(digest(changed));
+    sql::Statement(f.db,"UPDATE events SET hash=? WHERE seq=2").write(digest(changed));
     const auto price = audit(f.db,1,2);
     CHECK(!price.at("ok").get<bool>() && price.at("verified")==1);
     CHECK(price.at("error").get<std::string>().find("Цена в заказе")!=std::string::npos);
@@ -507,7 +435,7 @@ void commercialReplay() {
     CHECK(automatic.kind==Kind::automatic && automatic.details.at("trigger")==3);
     automatic.details["trigger"] = 1;
     g.db.exec("DROP TRIGGER immutable_operations");
-    sql::Statement(g.db,"UPDATE operations SET details=?,hash=? WHERE seq=4")
+    sql::Statement(g.db,"UPDATE events SET details=?,hash=? WHERE seq=4")
         .write(automatic.details.dump(),digest(automatic));
     const auto cause = audit(g.db,1,4);
     CHECK(!cause.at("ok").get<bool>() && cause.at("verified")==3);
@@ -545,7 +473,7 @@ void migrateAndReopen() {
     Fixture f;
     f.simulate(2);
     const auto prior = snapshot(f.db);
-    f.db.exec("ALTER TABLE game DROP COLUMN checksum; PRAGMA user_version=1");
+    legacyLayout(f);
     initialize(f.db,41235);
     CHECK(snapshot(f.db)==prior);
     CHECK(validSnapshot(f.db,loadGame(f.db)));
@@ -573,17 +501,6 @@ void nativeInspection() {
     CHECK(!issues.at("ok").get<bool>() && issues.at("sqlDifferences")==1);
     CHECK(issues.at("examples").at(0).at("sku")=="coffee");
 }
-
-struct ScratchDatabase {
-    std::string file = "shop-test-" + std::to_string(std::random_device{}()) + ".sqlite";
-    ScratchDatabase() {
-        if (std::filesystem::exists(file)) throw std::runtime_error("Scratch file collision");
-    }
-    ~ScratchDatabase() {
-        std::error_code ignore;
-        for (auto suffix : {"","-wal","-shm"}) std::filesystem::remove(file + suffix,ignore);
-    }
-};
 
 void restart() {
     ScratchDatabase disk;
@@ -701,11 +618,10 @@ void mixedPlay() {
     }
 }
 
-using Case = std::pair<const char*,void(*)()>;
 } // namespace
 
 int main() {
-    const Case cases[]{
+    return checks::runCases({
         {"opening, supply and sale",trade},
         {"all-or-nothing orders and stock",allOrNothing},
         {"invalid commands",boundary},
@@ -731,17 +647,5 @@ int main() {
         {"eight concurrent writers and WAL reader",competingWriters},
         {"queue and mid-shift expansion",queueAndSession},
         {"1000 deterministic mixed commands",mixedPlay}
-    };
-    int failed = 0;
-    for (const auto& [name,fn] : cases) {
-        try {
-            fn();
-            std::cout << "[OK] " << name << '\n';
-        } catch (const std::exception& e) {
-            std::cerr << "[FAIL] " << name << " - " << e.what() << '\n';
-            ++failed;
-        }
-    }
-    std::cout << std::size(cases)-failed << '/' << std::size(cases) << " passed\n";
-    return failed ? 1 : 0;
+    });
 }

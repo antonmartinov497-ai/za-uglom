@@ -13,7 +13,7 @@ class Appender {
     sql::Statement item;
 public:
     explicit Appender(sql::Database& db);
-    std::string append(const Entry& e);
+    std::string append(const Entry& e, Seq moment);
 };
 
 inline constexpr char joinedColumns[] =

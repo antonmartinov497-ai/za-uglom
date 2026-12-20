@@ -66,6 +66,10 @@ struct Selection {
 Json snapshot(sql::Database& db) {
     const auto game = loadGame(db);
     auto result = asJson(game);
+    result["timeline"] = game.timeline;
+    result["moment"] = game.moment;
+    Statement count(db,"SELECT count(*) FROM timelines");
+    if (count.row()) result["timelineCount"] = count.integer(0);
     result["recent"] = Json::object();
     Statement rows(db, std::string("SELECT ") + joinedColumns + R"( FROM operations o LEFT JOIN items i USING(store,seq)
         WHERE o.store=? AND o.seq>? ORDER BY o.seq DESC, i.position)");
@@ -132,7 +136,7 @@ Json report(sql::Database& db, const Filter& f) {
         coalesce(sum(i.qty*i.price) FILTER (WHERE o.kind='sale'),0),
         coalesce(sum(i.qty) FILTER (WHERE o.kind IN ('purchase','auto')),0),
         coalesce(sum(i.qty*i.price) FILTER (WHERE o.kind IN ('purchase','auto')),0)
-        FROM operations o JOIN items i USING(store,seq) WHERE o.store=? AND o.day BETWEEN ? AND ?
+        FROM operations o JOIN event_items i USING(store,seq,moment) WHERE o.store=? AND o.day BETWEEN ? AND ?
         AND o.kind IN ('sale','purchase','auto') GROUP BY i.sku ORDER BY 3 DESC,i.sku)");
     productsSold.params(params);
     auto bySku = Json::array();

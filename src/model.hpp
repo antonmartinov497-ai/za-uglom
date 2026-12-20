@@ -74,6 +74,8 @@ struct Game {
     int stage = 1;
     std::uint32_t seed{};
     std::deque<Store> stores;
+    // Revision is global, even when a player resumes an earlier timeline.
+    Seq timeline = 1, moment = 0;
     Store& at(int id);
     const Store& at(int id) const;
 };

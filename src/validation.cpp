@@ -1,5 +1,6 @@
 #include "validation.hpp"
 #include "catalog.hpp"
+#include "timeline.hpp"
 #include <algorithm>
 #include <charconv>
 #include <set>
@@ -130,6 +131,17 @@ Command parseCommand(const Json& data) {
     fields(data, {"revision","store","action"});
     return {integer(data, "revision", 0, 9007199254740991LL), small(data, "store", 1, 2),
             parseAction(field(data, "action"))};
+}
+
+Travel parseTravel(const Json& data) {
+    constexpr Seq maxId = 9007199254740991LL;
+    const auto revision = integer(data,"revision",0,maxId);
+    if (data.contains("timeline")) {
+        fields(data,{"revision","timeline"});
+        return {revision,0,0,integer(data,"timeline",1,maxId)};
+    }
+    fields(data,{"revision","store","seq"});
+    return {revision,small(data,"store",1,2),integer(data,"seq",1,maxId),0};
 }
 
 void validateKey(std::string_view key) {

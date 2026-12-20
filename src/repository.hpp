@@ -10,4 +10,5 @@ Game loadGame(sql::Database& db);
 bool validSnapshot(sql::Database& db, const Game& game);
 Game loadForCommand(sql::Database& db);
 Json applyCommand(sql::Database& db, const std::string& idempotencyKey, const Json& payload);
+Json applyTravel(sql::Database& db, const std::string& idempotencyKey, const Json& payload);
 } // namespace shop

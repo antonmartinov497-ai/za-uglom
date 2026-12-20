@@ -34,10 +34,10 @@ std::string digest(const Entry& e) {
 }
 
 Appender::Appender(sql::Database& db)
-    : operation(db, "INSERT INTO operations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"),
-      item(db, "INSERT INTO items VALUES (?,?,?,?,?,?,?,?,?)") {}
+    : operation(db, "INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+      item(db, "INSERT INTO event_items VALUES (?,?,?,?,?,?,?,?,?,?)") {}
 
-std::string Appender::append(const Entry& e) {
+std::string Appender::append(const Entry& e, Seq moment) {
     auto hash = digest(e);
     auto search = std::to_string(e.seq) + " " + title(e.kind);
     if (e.details.contains("reason")) search += " " + e.details.at("reason").get<std::string>();
@@ -46,10 +46,10 @@ std::string Appender::append(const Entry& e) {
     for (const auto& line : e.items) search += " " + std::string(product(line.sku).name);
 
     operation.write(e.store,e.seq,e.day,e.time,key(e.kind),e.before,e.delta,e.after,e.owner,
-                    e.details.dump(),normalize(search),e.parent,hash);
+                    e.details.dump(),normalize(search),e.parent,hash,moment);
     int position = 0;
     for (const auto& i : e.items) {
-        item.write(e.store,e.seq,position++,i.sku,i.qty,i.price,i.before,i.delta,i.after);
+        item.write(e.store,e.seq,position++,i.sku,i.qty,i.price,i.before,i.delta,i.after,moment);
     }
     return hash;
 }
