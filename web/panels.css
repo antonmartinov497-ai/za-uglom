@@ -133,9 +133,6 @@ dialog > .link { width:100%; padding: 3px }
 .audit-stock { display:grid; grid-template-columns:1fr 1fr; gap:9px 22px; font-size:14px }
 .audit-stock > div { display:flex; align-items:center; gap:7px }
 .audit-stock > div > b { margin-left:auto }
-.time-steps { justify-content:space-between }
-.time-steps .btn { flex:0 }
-.time-steps .link .icon { display:none }
 .sheet { overflow:hidden }
 .filters,.period,.period-buttons,.days-range,.journal-meta,.pager,.search { display:flex; align-items:center; gap:10px }
 .filters { padding:18px 22px; border-bottom:1px solid var(--line); flex-wrap:wrap }
@@ -437,8 +434,3 @@ tbody tr:hover { background:#fcf4df }
   .forecast-intro,.forecast-intro button { font-size:13px }
   .comparison > div { padding:5px 0 }
 }
-
-.timeline { display:grid; gap:4px; padding: 14px; background:#f6eedb; border-radius:12px; margin-bottom:15px }
-.timeline label { display:flex; justify-content:space-between; font-size:14px; font-weight:600 }
-.timeline input { padding:0; width:100%; min-height:28px; cursor:pointer; accent-color:var(--grass) }
-.time-steps .btn { padding: 6px 12px; min-height:34px }

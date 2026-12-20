@@ -175,7 +175,7 @@ try {
   await visible('.receipt-print')
   assert.match(await page.locator('.receipt-print').innerText(),/Продажа/)
   await modal('rewind')
-  await visible('#timeline')
+  await visible('#time-receipt[data-seq="4"]')
   await shot('05-replay',1366,960)
   await page.locator('#timeline').fill('1')
   await page.waitForFunction(()=>document.querySelector('.time-steps .link')?.textContent.includes('0001'))

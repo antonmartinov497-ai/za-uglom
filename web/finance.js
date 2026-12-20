@@ -46,7 +46,7 @@ function journalRow(e) {
 let pageRequest = 0, debounce
 const filters = () => {
   const {q,kind,sku,from,to,head} = ui.log
-  return {store:shop().id,q:q.trim(),kind,sku,from,to,head}
+  return {store:shop().id,q:q.trim(),kind,sku,from,to,head,timeline:ui.game.timeline}
 }
 
 async function list() {
@@ -99,7 +99,8 @@ export function logPage(direction, seq) {
 
 export function journalPage(root) {
   const q = ui.log
-  root.innerHTML = header('Журнал',`<a id="csv" class="btn" aria-disabled="true" download>${icon('Download',18)} CSV</a>${auditButton()}`) + `
+  root.innerHTML = header('Журнал',`<a id="csv" class="btn" aria-disabled="true" download>${icon('Download',18)} CSV</a>
+    <button class="btn yellow" data-do="time">${icon('History')} Машина времени</button>${auditButton()}`) + `
     <section class="card sheet">
       <div class="filters" id="journal-filter">
         <label class="search">${icon('Search',18)}<input name="q" type="search" maxlength="80" placeholder="№ чека, имя, товар" aria-label="Поиск операций" value="${esc(q.q)}"></label>
@@ -173,34 +174,23 @@ export async function receipt(seq, store = shop().id) {
   show(modal('Запись №'+pad(e.seq,4),body,'ReceiptText'))
 }
 
-export async function reconcile(at, store = shop().id) {
-  const branch = ui.game.shops.find(b => b.id === store)
-  const back = !!at
-  const title = back ? 'Машина времени' : 'Сверка итогов'
+export async function reconcile() {
+  const branch = shop(), store = branch.id
+  const title = 'Сверка итогов'
   const box = show(modal(title, '<div class="loading">Восстанавливаем кассу и склад по журналу…</div>'))
   const pending = box.firstElementChild
-  const data = await api('audit',{store,seq:at||null})
+  const data = await api('audit',{store})
   if (!pending.isConnected || !box.open) return
   const a = data.balances
   const total = Object.values(data.stock).reduce((n,i) => n+i,0)
   const body = `
-    ${back ? `<div class="timeline">
-      <label for="timeline">После записи <b>№${pad(at,4)}</b></label>
-      <input id="timeline" type="range" min="1" max="${branch.seq}" value="${at}" step="1">
-      <div class="footer-actions time-steps">
-        <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at-1}" ${at<=1?'disabled':''} aria-label="Назад на запись">${icon('ChevronLeft',18)}</button>
-        ${toReceipt(store,at,'Открыть запись №'+pad(at,4))}
-        <button class="btn" data-do="rewind" data-store="${store}" data-seq="${at+1}" ${at>=branch.seq?'disabled':''} aria-label="Вперёд на запись">${icon('ChevronRight',18)}</button>
-      </div>
-    </div>` : ''}
     <div class="audit-result ${data.ok?'':'failed'}">
       ${icon(data.ok?'ShieldCheck':'TriangleAlert',36)}
-      <div><b>${data.ok ? back?'Цепочка цела':'Итоги сходятся' : 'Обнаружено расхождение'}</b>
+      <div><b>${data.ok ? 'Итоги сходятся' : 'Обнаружено расхождение'}</b>
       <p>${branch.name} · проверено записей ${num(data.verified)}</p></div>
     </div>
     ${!data.ok ? `<p class="bad">${esc(data.error)}</p>` : `
-      ${back ? explain('Восстановлено состояние сразу после записи №'+pad(data.seq,4)+'. Текущая игра не изменится.','History') :
-      explain('Пересчитали кассу и остатки по чекам. Сверили цены, скидки, автозаказы, переводы между точками и цепочку SHA-256 с сохранением.','CheckCheck')}
+      ${explain('Пересчитали кассу и остатки по чекам. Сверили цены, скидки, автозаказы, переводы между точками и цепочку SHA-256 с сохранением.','CheckCheck')}
       <div class="bill-summary">
         ${moneyRow('В кассе',rub(a.cash),'strong')}
         ${moneyRow('Выручка',rub(a.revenue))}
@@ -213,13 +203,8 @@ export async function reconcile(at, store = shop().id) {
         `<div>${item(sku,27)}<span>${product(sku).name}</span><b>${num(n)}</b></div>`).join('')}</div>
       <code class="hash">SHA-256 · ${data.head}</code>
     `}
-    ${back ? '' : `<button class="btn green big" data-do="close">Готово</button>`}`
-  show(modal(title,body,back?'History':'Scale'))
-  if (back) {
-    const slider = box.querySelector('#timeline')
-    slider.oninput = () => box.querySelector('.timeline b').textContent = '№' + pad(slider.value,4)
-    slider.onchange = () => reconcile(slider.valueAsNumber,store).catch(problem)
-  }
+    <button class="btn green big" data-do="close">Готово</button>`
+  show(modal(title,body,'Scale'))
 }
 
 function graph(rows,from,to) {

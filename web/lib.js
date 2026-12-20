@@ -74,6 +74,9 @@ export class ApiError extends Error {
 }
 
 export async function api(endpoint, params = {}, payload, key) {
+  if (!payload && ui.game && ['receipt','journal','report','audit'].includes(endpoint)) {
+    params = {...params,timeline:ui.game.timeline}
+  }
   const query = new URLSearchParams(Object.entries(params).filter(([,v]) => v !== '' && v != null))
   const config = payload ? {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { 'Idempotency-Key': key } : {}) },

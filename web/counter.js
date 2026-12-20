@@ -84,11 +84,16 @@ function scene() {
     <button class="rooftop" data-do="cat" aria-label="Погладить кота" title="Погладить кота"></button>
     <div class="queue">${s.queue.map((id,i) => `<div class="guest guest-${i}">${neighbor(id)}
       ${i === 0 ? `<div class="bubble">${item(s.basket.items[0].sku)}</div>` : ''}</div>`).join('')}</div>
-    <div class="clock">${icon(night ? 'Moon' : 'Sun',21)} <b>День ${num(s.day)}</b><span></span>${s.time}</div>
+    <button class="clock" data-do="time" title="Машина времени · партия №${ui.game.timeline}" aria-label="Машина времени, день ${s.day}, ${s.time}">
+      ${icon(night ? 'Moon' : 'Sun',21)} <b>День ${num(s.day)}</b><span></span>${s.time}${icon('History',17)}
+    </button>
     <button class="speed" data-do="simulate" title="Сравнить сценарии и промотать дни">${icon('FastForward',18)} Промотать дни</button>
     <button class="location" data-do="${ui.game.stage === 3 ? 'branch' : 'growth'}">
       ${icon('MapPin',17)} ${ui.game.stage === 1 ? 'Ларёк' : 'Магазин'} «${s.name}» ${icon(ui.game.stage === 3 ? 'ChevronDown' : 'ChevronRight',15)}
     </button>
+    ${ui.game.timelineCount>1 ? `<button class="location live-party" data-do="parties" title="Мои партии" aria-label="Мои партии, открыта партия №${ui.game.timeline}">
+      ${icon('Layers',16)} <span>Партия</span> №${ui.game.timeline}
+    </button>` : ''}
   </div>`
 }
 
